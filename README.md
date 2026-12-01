@@ -1040,6 +1040,7 @@ api/shared/attention.js
 | Variable | Required | Description |
 |---|---:|---|
 | `TEAMS_WEBHOOK_URL` | For notification | Teams webhook endpoint |
+| `TEAMS_BUILD_FAILURE_WEBHOOK_URL` | No | Dedicated Teams Workflow/webhook endpoint for Build Failed alerts; set this to the `แจ้ง Build Error เพื่อตรวจสอบ x Devops` group chat endpoint |
 | `TEAMS_EXCEPTION_NOTIFICATIONS` | No | set `false` เพื่อปิด exception alerts |
 | `TEAMS_MANUAL_MERGECODE_NOTIFICATIONS` | No | set `false` เพื่อปิดแจ้งเตือนงาน MergeCode / MergeCodeProduction ที่ต้องทำ Manual (default: enabled เมื่อมี Teams webhook) |
 | `MERGECODE_REMINDER_HOURS` | No | ชั่วโมงที่ใช้แจ้งเตือนงาน MergeCode Manual ที่ยังค้าง คั่นด้วย comma (default: `4,24`) |

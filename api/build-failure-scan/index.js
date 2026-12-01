@@ -107,7 +107,7 @@ async function scanBuildFailures(context, options) {
 }
 
 async function notifyBuildFailureOnce(context, cfg, build) {
-  if (!process.env.TEAMS_WEBHOOK_URL) {
+  if (!(process.env.TEAMS_BUILD_FAILURE_WEBHOOK_URL || process.env.TEAMS_WEBHOOK_URL)) {
     return { skipped: true, reason: 'teams_disabled' };
   }
   if (process.env.TEAMS_EXCEPTION_NOTIFICATIONS === 'false') {
@@ -130,7 +130,7 @@ async function notifyBuildFailureOnce(context, cfg, build) {
     const prInfo = await getBuildPullRequestInfo(context, cfg, build);
     const diagnosticInfo = await getBuildDiagnosticsForBuild(context, buildId);
     const message = buildTeamsMessage(cfg, build, diagnosticInfo, prInfo);
-    const teamsResult = await teams.notifyTeams(process.env.TEAMS_WEBHOOK_URL, message);
+    const teamsResult = await teams.notifyTeams(process.env.TEAMS_BUILD_FAILURE_WEBHOOK_URL || process.env.TEAMS_WEBHOOK_URL, message);
     if (!teamsResult.ok) {
       if (context && context.log && context.log.warn) {
         context.log.warn('Build failure Teams notification failed: HTTP ' + teamsResult.status);
@@ -237,6 +237,7 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
   const buildId = build.id || '';
   const buildNumber = build.buildNumber || '';
   const pipelineName = build.definition && build.definition.name || '';
+  const projectName = build.project && build.project.name || '';
   const repoName = build.repository && build.repository.name || '';
   const branch = build.sourceBranch || '';
   const requestedBy = build.requestedFor && build.requestedFor.displayName || '';
@@ -253,12 +254,18 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
     '| Field | Value |',
     '|---|---|',
     '| **Pipeline** | ' + safe(pipelineName) + ' |',
+    '| **Project** | ' + safe(projectName) + ' |',
+    '| **Build ID** | ' + safe(buildId) + ' |',
     '| **Build Number** | ' + (buildUrl ? '[' + safe(buildNumber || buildId) + '](' + buildUrl + ')' : safe(buildNumber || buildId)) + ' |',
     '| **Repository** | ' + safe(repoName) + ' |',
     '| **Branch** | `' + safe(branch) + '` |',
     '| **Result** | ' + safe(build.result || '-') + ' |',
     '| **Finished** | ' + safe(finished || '-') + ' |'
   ];
+  if (build.queueTime && finished) {
+    const durationSeconds = Math.max(0, (Date.parse(finished) - Date.parse(build.queueTime)) / 1000);
+    lines.push('| **Duration** | ' + Math.floor(durationSeconds / 60) + 'm ' + Math.round(durationSeconds % 60) + 's |');
+  }
   if (prInfo && prInfo.prId) {
     const prLabel = '#' + safe(prInfo.prId);
     lines.push('| **PR ID** | ' + (prInfo.prUrl ? '[' + prLabel + '](' + prInfo.prUrl + ')' : prLabel) + ' |');
