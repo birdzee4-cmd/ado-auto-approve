@@ -250,6 +250,8 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
   const commitMessage = build.triggerInfo && (build.triggerInfo['ci.message'] || build.triggerInfo['wip.message']) || '';
   const finished = build.finishTime || '';
   const started = build.startTime || build.queueTime || '';
+  const startedDisplay = formatBangkokDateTime(started);
+  const finishedDisplay = formatBangkokDateTime(finished);
   const diagnosticsUrl = process.env.WEBSITE_HOSTNAME
     ? 'https://' + process.env.WEBSITE_HOSTNAME + '/build-diagnostics.html?buildId=' + encodeURIComponent(String(buildId))
     : '';
@@ -271,12 +273,14 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
     '| **Repository** | ' + safe(repoName) + ' |',
     '| **Branch** | `' + safe(branch) + '` |',
     '| **Status** | ' + safe(build.status || 'completed') + ' / ' + safe(build.result || '-') + ' |',
-    '| **Started** | ' + safe(started || '-') + ' |',
-    '| **Finished** | ' + safe(finished || '-') + ' |'
+    '| **Started** | ' + safe(startedDisplay || '-') + ' |',
+    '| **Finished** | ' + safe(finishedDisplay || '-') + ' |'
   ];
-  if (build.queueTime && finished) {
-    const durationSeconds = Math.max(0, (Date.parse(finished) - Date.parse(build.queueTime)) / 1000);
-    lines.push('| **Duration** | ' + Math.floor(durationSeconds / 60) + 'm ' + Math.round(durationSeconds % 60) + 's |');
+  if (started && finished) {
+    const durationSeconds = Math.max(0, (Date.parse(finished) - Date.parse(started)) / 1000);
+    const durationMinutes = Math.floor(durationSeconds / 60);
+    const durationRemainder = Math.round(durationSeconds % 60);
+    lines.push('| **Duration** | ' + durationMinutes + 'm ' + durationRemainder + 's |');
   }
   if (prInfo && prInfo.prId) {
     const prLabel = '#' + safe(prInfo.prId);
@@ -298,6 +302,18 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
   if (monitorUrl) lines.push('🔗 **[เปิด Deployment Monitor](' + monitorUrl + ')**');
   if (cfg && cfg.project) lines.push('', '_Source: ADO REST polling_');
   return lines.join('\n');
+}
+
+function formatBangkokDateTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false
+  }).format(date).replace(',', '');
 }
 
 function getEnvironmentLabel(pipelineName, branch) {
