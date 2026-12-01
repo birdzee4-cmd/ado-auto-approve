@@ -242,9 +242,9 @@ function notifySingleTeams(urlToUse, payload) {
     }
 
     const payloadObj = typeof payload === 'string'
-      ? { text: payload, message: payload }
-      : (payload && typeof payload === 'object' && typeof payload.text === 'string' && typeof payload.message !== 'string'
-        ? { ...payload, message: payload.text }
+      ? { text: payload, message: markdownToTeamsHtml(payload) }
+      : (payload && typeof payload === 'object' && typeof (payload.message || payload.text) === 'string'
+        ? { ...payload, message: markdownToTeamsHtml(payload.message || payload.text) }
         : payload);
     const data = JSON.stringify(payloadObj);
     const options = {
@@ -280,6 +280,38 @@ function notifySingleTeams(urlToUse, payload) {
     req.write(data);
     req.end();
   });
+}
+
+function markdownToTeamsHtml(markdown) {
+  const source = String(markdown || '').replace(/\r\n/g, '\n');
+  const lines = source.split('\n');
+  const html = [];
+  let inTable = false;
+
+  const inline = value => String(value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2">$1</a>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { if (inTable) { html.push('</table>'); inTable = false; } continue; }
+    if (/^\|?\s*:?-{3,}/.test(line)) continue;
+    if (line.startsWith('|') && line.endsWith('|')) {
+      if (!inTable) { html.push('<table border="1" cellpadding="4" cellspacing="0">'); inTable = true; }
+      const cells = line.slice(1, -1).split('|').map(cell => cell.trim());
+      const tag = html.some(item => item.includes('<th>')) ? 'td' : 'th';
+      html.push('<tr>' + cells.map(cell => `<${tag}>${inline(cell)}</${tag}>`).join('') + '</tr>');
+    } else if (/^###\s+/.test(line)) html.push(`<h3>${inline(line.replace(/^###\s+/, ''))}</h3>`);
+    else if (/^##\s+/.test(line)) html.push(`<h2>${inline(line.replace(/^##\s+/, ''))}</h2>`);
+    else if (/^#\s+/.test(line)) html.push(`<h1>${inline(line.replace(/^#\s+/, ''))}</h1>`);
+    else if (/^[-*]\s+/.test(line)) html.push(`<p>• ${inline(line.replace(/^[-*]\s+/, ''))}</p>`);
+    else html.push(`<p>${inline(line)}</p>`);
+  }
+  if (inTable) html.push('</table>');
+  return html.join('');
 }
 
 module.exports = {
