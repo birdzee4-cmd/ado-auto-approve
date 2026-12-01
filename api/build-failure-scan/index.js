@@ -107,7 +107,7 @@ async function scanBuildFailures(context, options) {
 }
 
 async function notifyBuildFailureOnce(context, cfg, build) {
-  if (!process.env.TEAMS_WEBHOOK_URL) {
+  if (!(process.env.TEAMS_BUILD_FAILURE_WEBHOOK_URL || process.env.TEAMS_WEBHOOK_URL)) {
     return { skipped: true, reason: 'teams_disabled' };
   }
   if (process.env.TEAMS_EXCEPTION_NOTIFICATIONS === 'false') {
@@ -130,7 +130,7 @@ async function notifyBuildFailureOnce(context, cfg, build) {
     const prInfo = await getBuildPullRequestInfo(context, cfg, build);
     const diagnosticInfo = await getBuildDiagnosticsForBuild(context, buildId);
     const message = buildTeamsMessage(cfg, build, diagnosticInfo, prInfo);
-    const teamsResult = await teams.notifyTeams(process.env.TEAMS_WEBHOOK_URL, message);
+    const teamsResult = await teams.notifyTeams(process.env.TEAMS_BUILD_FAILURE_WEBHOOK_URL || process.env.TEAMS_WEBHOOK_URL, message);
     if (!teamsResult.ok) {
       if (context && context.log && context.log.warn) {
         context.log.warn('Build failure Teams notification failed: HTTP ' + teamsResult.status);
@@ -237,14 +237,22 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
   const buildId = build.id || '';
   const buildNumber = build.buildNumber || '';
   const pipelineName = build.definition && build.definition.name || '';
+  const projectName = build.project && build.project.name || '';
   const repoName = build.repository && build.repository.name || '';
   const branch = build.sourceBranch || '';
   const requestedBy = build.requestedFor && build.requestedFor.displayName || '';
   const buildUrl = getBuildUrl(build) || build.url || '';
   const commit = build.sourceVersion || '';
+  const environment = getEnvironmentLabel(pipelineName, build.sourceBranch);
+  const commitMessage = build.triggerInfo && (build.triggerInfo['ci.message'] || build.triggerInfo['wip.message']) || '';
   const finished = build.finishTime || '';
+  const started = build.startTime || build.queueTime || '';
   const diagnosticsUrl = process.env.WEBSITE_HOSTNAME
     ? 'https://' + process.env.WEBSITE_HOSTNAME + '/build-diagnostics.html?buildId=' + encodeURIComponent(String(buildId))
+    : '';
+  const monitorUrl = process.env.WEBSITE_HOSTNAME ? 'https://' + process.env.WEBSITE_HOSTNAME + '/deployment.html' : '';
+  const logsUrl = cfg && cfg.org && cfg.project && buildId
+    ? 'https://dev.azure.com/' + encodeURIComponent(cfg.org) + '/' + encodeURIComponent(cfg.project) + '/_build/results?buildId=' + encodeURIComponent(String(buildId)) + '&view=logs'
     : '';
 
   const lines = [
@@ -253,12 +261,20 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
     '| Field | Value |',
     '|---|---|',
     '| **Pipeline** | ' + safe(pipelineName) + ' |',
+    '| **Project** | ' + safe(projectName) + ' |',
+    '| **Environment** | ' + safe(environment) + ' |',
+    '| **Build ID** | ' + safe(buildId) + ' |',
     '| **Build Number** | ' + (buildUrl ? '[' + safe(buildNumber || buildId) + '](' + buildUrl + ')' : safe(buildNumber || buildId)) + ' |',
     '| **Repository** | ' + safe(repoName) + ' |',
     '| **Branch** | `' + safe(branch) + '` |',
-    '| **Result** | ' + safe(build.result || '-') + ' |',
+    '| **Status** | ' + safe(build.status || 'completed') + ' / ' + safe(build.result || '-') + ' |',
+    '| **Started** | ' + safe(started || '-') + ' |',
     '| **Finished** | ' + safe(finished || '-') + ' |'
   ];
+  if (build.queueTime && finished) {
+    const durationSeconds = Math.max(0, (Date.parse(finished) - Date.parse(build.queueTime)) / 1000);
+    lines.push('| **Duration** | ' + Math.floor(durationSeconds / 60) + 'm ' + Math.round(durationSeconds % 60) + 's |');
+  }
   if (prInfo && prInfo.prId) {
     const prLabel = '#' + safe(prInfo.prId);
     lines.push('| **PR ID** | ' + (prInfo.prUrl ? '[' + prLabel + '](' + prInfo.prUrl + ')' : prLabel) + ' |');
@@ -267,13 +283,26 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
   }
   if (requestedBy) lines.push('| **Triggered by** | ' + safe(requestedBy) + ' |');
   if (commit) lines.push('| **Commit** | `' + safe(commit.substring(0, 12)) + '` |');
+  if (commitMessage) lines.push('| **Commit Message** | ' + safe(commitMessage) + ' |');
 
   appendDiagnosticsSection(lines, diagnosticInfo);
 
   if (diagnosticsUrl) lines.push('', '🔗 **[เปิดดูหน้าวิเคราะห์บน Dashboard](' + diagnosticsUrl + ')**');
-  if (!diagnosticsUrl && buildUrl) lines.push('', '🔗 **[Open Build in Azure DevOps](' + buildUrl + ')**');
+  lines.push('', '### Links');
+  if (buildUrl) lines.push('🔗 **[เปิด Build ใน Azure DevOps](' + buildUrl + ')**');
+  if (logsUrl) lines.push('🔗 **[เปิด Build Logs](' + logsUrl + ')**');
+  if (diagnosticsUrl) lines.push('🔗 **[เปิด Build Diagnostics](' + diagnosticsUrl + ')**');
+  if (monitorUrl) lines.push('🔗 **[เปิด Deployment Monitor](' + monitorUrl + ')**');
   if (cfg && cfg.project) lines.push('', '_Source: ADO REST polling_');
   return lines.join('\n');
+}
+
+function getEnvironmentLabel(pipelineName, branch) {
+  const value = String(pipelineName || '') + ' ' + String(branch || '');
+  if (/(^|[-_.\s])prd(?=[-_.\s]|$)|production/i.test(value)) return 'Production';
+  if (/(^|[-_.\s])stg(?=[-_.\s]|$)|staging|uat/i.test(value)) return 'Staging';
+  if (/(^|[-_.\s])dev(?=[-_.\s]|$)|development|test|qa/i.test(value)) return 'Development';
+  return 'Other';
 }
 
 async function getBuildPullRequestInfo(context, cfg, build) {
@@ -422,13 +451,16 @@ function appendDiagnosticsSection(lines, diagnosticInfo) {
   const exactLocation = formatLocation(exactError);
   const failedCommand = exactError.command || '';
   const failedStep = diagnosticInfo.failedTask && diagnosticInfo.failedTask.name || '';
+  const failedJob = diagnosticInfo.failedTask && (diagnosticInfo.failedTask.jobName || diagnosticInfo.failedTask.parentName) || '';
 
   lines.push('', '### 🔍 วิเคราะห์สาเหตุหลัก');
   lines.push(diagnostics.rootCauseSummary || diagnostics.description || diagnostics.title || 'พบ build failure แต่ไม่พบรายละเอียด root cause เพิ่มเติม');
   lines.push('', '| Field | Value |', '|---|---|');
-  if (failedStep) lines.push('| Failed Step | ' + safe(failedStep) + ' |');
+  lines.push('| Failed Stage | Build |');
+  if (failedJob) lines.push('| Failed Job | ' + safe(failedJob) + ' |');
+  if (failedStep) lines.push('| Failed Task | ' + safe(failedStep) + ' |');
   lines.push('| Root Cause Key | ' + safe(diagnostics.errorKey || '-') + ' |');
-  lines.push('| Analysis | ' + safe(diagnostics.analyzerSource || 'rule') + ' / ' + safe(diagnostics.status || '-') + ' / ' + safe(diagnostics.confidence || '-') + ' confidence |');
+  lines.push('| Confidence | ' + safe(diagnostics.confidence || '-') + ' |');
   if (diagnostics.failureLayer) lines.push('| Failure Layer | ' + safe(diagnostics.failureLayer) + ' |');
   if (failedCommand) lines.push('| Failed Command | `' + safe(failedCommand) + '` |');
   if (exactLocation) lines.push('| File | `' + safe(exactLocation) + '` |');

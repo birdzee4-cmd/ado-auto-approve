@@ -139,6 +139,13 @@ module.exports = async function (context, req) {
             ? resourceData.requests[0].requestedFor.displayName 
             : '';
         const buildUrl = (resourceData._links && resourceData._links.web && resourceData._links.web.href) || resourceData.url || '';
+        const projectName = (resourceData.project || {}).name || '';
+        const commit = resourceData.sourceVersion || '';
+        const queueTime = resourceData.queueTime || '';
+        const startTime = resourceData.startTime || '';
+        const finishTime = resourceData.finishTime || '';
+        const durationSeconds = queueTime && finishTime ? Math.max(0, (Date.parse(finishTime) - Date.parse(queueTime)) / 1000) : null;
+        const duration = durationSeconds == null ? '' : `${Math.floor(durationSeconds / 60)}m ${Math.round(durationSeconds % 60)}s`;
 
         const buildEnvironment = getBuildEnvironment(definitionName);
         if (!buildEnvironment) {
@@ -199,9 +206,16 @@ module.exports = async function (context, req) {
         message += `| Field | Value |\n`;
         message += `|---|---|\n`;
         message += `| **Pipeline** | ${definitionName || '-'} |\n`;
+        message += `| **Project** | ${projectName || '-'} |\n`;
+        message += `| **Build ID** | ${buildId || '-'} |\n`;
         message += `| **Build Number** | ${buildNum ? `[${buildNum}](${buildUrl})` : '-'} |\n`;
         message += `| **Repository** | ${repo || '-'} |\n`;
         message += `| **Branch** | \`${branch}\` |\n`;
+        message += `| **Result** | ${buildResult || '-'} |\n`;
+        message += `| **Started** | ${startTime || '-'} |\n`;
+        message += `| **Finished** | ${finishTime || '-'} |\n`;
+        message += `| **Duration** | ${duration || '-'} |\n`;
+        message += `| **Commit** | \`${commit ? commit.substring(0, 12) : '-'}\` |\n`;
         if (prId) {
             message += `| **PR ID** | [#${prId}](${prUrl}) |\n`;
             if (prTitle) message += `| **PR Title** | ${prTitle} |\n`;
@@ -222,7 +236,7 @@ module.exports = async function (context, req) {
         }
 
         // --- Send to Teams ---
-        const teamsWebhookUrl = process.env.TEAMS_WEBHOOK_URL;
+        const teamsWebhookUrl = process.env.TEAMS_BUILD_FAILURE_WEBHOOK_URL || process.env.TEAMS_WEBHOOK_URL;
         if (!teamsWebhookUrl) {
             context.log.warn('webhook: TEAMS_WEBHOOK_URL ไม่ได้ตั้งค่า — ข้ามการแจ้งเตือน Build Fail');
         } else {
