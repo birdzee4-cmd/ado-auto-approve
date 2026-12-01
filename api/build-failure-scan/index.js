@@ -130,7 +130,10 @@ async function notifyBuildFailureOnce(context, cfg, build) {
     const prInfo = await getBuildPullRequestInfo(context, cfg, build);
     const diagnosticInfo = await getBuildDiagnosticsForBuild(context, buildId);
     const message = buildTeamsMessage(cfg, build, diagnosticInfo, prInfo);
-    const teamsResult = await teams.notifyTeams(process.env.TEAMS_BUILD_FAILURE_WEBHOOK_URL || process.env.TEAMS_WEBHOOK_URL, message);
+    // Power Automate's Teams webhook flow currently maps the `message` field.
+    // Keep `text` as well for the existing Teams notifier/webhook contract.
+    const teamsPayload = { message: message, text: message };
+    const teamsResult = await teams.notifyTeams(process.env.TEAMS_BUILD_FAILURE_WEBHOOK_URL || process.env.TEAMS_WEBHOOK_URL, teamsPayload);
     if (!teamsResult.ok) {
       if (context && context.log && context.log.warn) {
         context.log.warn('Build failure Teams notification failed: HTTP ' + teamsResult.status);
