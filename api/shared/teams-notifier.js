@@ -241,7 +241,11 @@ function notifySingleTeams(urlToUse, payload) {
       return reject(new Error('Teams webhook URL is not a valid URL'));
     }
 
-    const payloadObj = typeof payload === 'string' ? { text: payload } : payload;
+    const payloadObj = typeof payload === 'string'
+      ? { text: payload, message: payload }
+      : (payload && typeof payload === 'object' && typeof payload.text === 'string' && typeof payload.message !== 'string'
+        ? { ...payload, message: payload.text }
+        : payload);
     const data = JSON.stringify(payloadObj);
     const options = {
       hostname: parsed.hostname,
