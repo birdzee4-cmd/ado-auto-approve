@@ -1,214 +1,172 @@
-# Project Planning → Teams และ LINE Deployment Notification
+# Project Planning → Deployment Notification
 
-สถานะเอกสาร: คู่มือตั้งค่า; เตรียมหน้าบันทึกและ API อ่าน SharePoint แล้ว แต่ยังไม่เชื่อมต่อฐานข้อมูลหรือส่งข้อความจริง
-วันที่: 26 พฤศจิกายน 2026 (Asia/Bangkok)
+สถานะเอกสาร: แผนปัจจุบัน ณ 2 ธันวาคม 2026 (Asia/Bangkok)  
+สถานะโครงการ: **Flow รุ่น v1.0.35 ใช้งานจริงและ Sync SQL → SharePoint ได้; ยังไม่เปิดส่ง Teams/LINE จริง**  
+Flow ที่ใช้งานอยู่: `OperationsHub-ProjectPlanningDeploymentNotificationv1.0.35`  
+แพ็กเกจถัดไปสำหรับทดสอบ transition: `OperationsHub-ProjectPlanningDeploymentNotificationv1.0.39`
+Environment: `buzzeebees.com (default)`  
+ผู้ดูแล Flow: `IT Support`
 
-## 1. ผลตรวจ repository และขอบเขต
+เอกสารนี้เป็นแผนของระบบแจ้งเตือน Deployment จาก Project Planning แยกจาก Deployment Report และ Operations Hub Incident Automation เดิม
 
-พบว่า repository นี้มี source และแพ็กเกจของ Operations Hub/Power Automate อยู่แล้ว โดยมี flow เดิมสำหรับ incident, approval และการแจ้ง Teams รวมถึงโค้ด LINE Messaging API ใน `api/shared/line-notifier.js` แต่ไม่พบ source ของระบบ Project Planning และไม่พบ flow ที่อ้างถึง `dbo.Internal_ProjectPlanning` หรือ Microsoft Forms สำหรับกรณี deployment นี้โดยตรง
+## 1. เป้าหมายที่ต้องส่งมอบ
 
-ดังนั้นเอกสารนี้เลือกแนวทาง **สร้าง Scheduled Cloud Flow ใหม่แยกจาก production flow เดิม** หลังจากผู้ดูแลยืนยัน connection และ environment แล้ว ไม่แก้/ปิด/ลบ flow เดิม และไม่สร้าง Power Automate ZIP เพราะยังไม่มี exported definition ของ flow ใหม่นี้และยังไม่มีข้อมูล connection references ที่ปลอดภัยสำหรับ package import
+ระบบต้องทำงานทุกวันดังนี้:
 
-ข้อสังเกตจาก source เดิม: LINE client ใช้ secret จาก environment (`LINE_CHANNEL_ACCESS_TOKEN`) และ target จาก `LINE_TARGET_ID` จึงไม่ควรนำค่าไปใส่ในเอกสารหรือ hard-code ใน flow; สำหรับงานนี้ให้ใช้ชื่อ configuration ที่ชัดเจนกว่า เช่น `LINE_GROUP_ID` ใน secure setting หรือ Azure Key Vault และให้ผู้ดูแล map เข้ากับ action เท่านั้น
+1. อ่าน `dbo.Internal_ProjectPlanning` เฉพาะรายการที่ `TargetDate` เป็นวันที่ปัจจุบัน
+2. เก็บข้อมูล SQL row ที่อ่านได้ลง SharePoint list `Project Planning Deployment Notifications`
+3. ใช้ `TaskPlanningID` เป็น business key เพื่อ update รายการเดิม และ create เฉพาะรายการที่ยังไม่มี
+4. เก็บสถานะล่าสุดและสถานะก่อนหน้า เพื่อประเมิน transition `400 → 410`
+5. ส่งข้อความเฉพาะเมื่อพบการเปลี่ยนจาก `400` เป็น `410`
+6. ส่ง Microsoft Teams ไปยัง `Test Monitor Send Message` และส่ง LINE พร้อมบันทึกผลแยกช่องทาง
+7. ตรวจสอบย้อนหลังได้จาก SharePoint และหน้า Notification Log โดยไม่ปะปนกับ Deployment Report เดิม
 
-## 2. สถาปัตยกรรมที่เสนอ
+ผู้ใช้ยืนยันว่าไม่จำเป็นต้องทำ SIT/UAT แยกก่อนใช้งานจริง แต่ต้องทดสอบ run, dedup, transition และผลการส่งข้อความอย่างน้อยหนึ่งรอบก่อนเปิด notification action จริง
 
-```text
-Recurrence (2–5 นาที, concurrency = 1)
-        |
-SQL Server: SELECT เฉพาะ ID, ProjectName, Status, DeployType, LastModifiedDate
-        |
-Filter Status = 410
-        |
-SharePoint: อ่าน NotificationKey / สถานะช่องทาง
-        |
-Teams สำเร็จแล้วหรือยัง? ---- ใช่ ---> ข้าม Teams
-        |
-Post message to Teams group chat
-        |
-LINE สำเร็จแล้วหรือยัง?  ---- ใช่ ---> ข้าม LINE
-        |
-HTTP LINE Messaging API push ไปยัง group
-        |
-SharePoint: อัปเดต TeamsStatus/LineStatus, timestamps และ error แบบไม่ลับ
-```
+## 2. ความหมายของสถานะ
 
-การอ่าน SQL เป็น read-only เท่านั้น ห้ามใช้ trigger, `INSERT`, `UPDATE`, `DELETE`, stored procedure ที่มี side effect หรือแก้ schema ตารางต้นทาง
+| Status | ความหมาย | การทำงานของ Flow |
+|---:|---|---|
+| `400` | Ready to Deploy / Build ผ่านและพร้อมให้เจ้าหน้าที่ส่งใบงาน | เก็บเป็น baseline หรืออัปเดต snapshot; ไม่แจ้ง |
+| `410` | Deploy Done หลังเจ้าหน้าที่ส่งใบงาน | แจ้งเฉพาะเมื่อสถานะก่อนหน้าที่เก็บไว้คือ `400` |
 
-ข้อความที่สร้างจาก `ProjectName` คือ:
+สถานะอื่นอยู่นอกเงื่อนไขแจ้งเตือนปัจจุบัน
+
+## 3. สถาปัตยกรรมปัจจุบัน
 
 ```text
-I'm going to deploy {ProjectName}
+Recurrence
+  ↓
+SQL Server: dbo.Internal_ProjectPlanning
+  filter: TargetDate วันนี้
+  ↓
+Get SharePoint items
+  ↓
+Apply to each SQL row
+  ├─ Get items for row (TaskPlanningID)
+  ├─ ถ้ามีรายการเดิม → Update item
+  └─ ถ้าไม่มีรายการเดิม → Create item
+  ↓
+ประเมิน PreviousSourceStatus → SourceStatus
+  ↓
+ถ้า 400 → 410 และยังไม่เคยแจ้ง → Teams → LINE
 ```
 
-ต้องส่ง Teams ก่อน แล้วจึงส่ง LINE โดยบันทึกผลแยกกัน เพื่อให้กรณี Teams สำเร็จแต่ LINE ล้มเหลวสามารถ retry LINE ได้โดยไม่ส่ง Teams ซ้ำ
+SQL เป็น read-only; SharePoint เป็นสำเนาข้อมูลล่าสุดแบบคอลัมน์ 1:1 กับ SQL และเป็น notification log; `TaskPlanningID` คือ key สำหรับ upsert
 
-## 3. SharePoint notification log
+## 4. SharePoint data model
 
-สร้าง SharePoint List ชื่อ เช่น `Project Planning Deployment Notifications` ใน site ของ environment ที่ใช้ทดสอบ/ใช้งานจริง แนะนำ internal name แบบไม่มีช่องว่าง:
+รายการที่ใช้:
 
-| Display name | Internal name | Type | คำแนะนำ |
-|---|---|---|---|
-| Notification Key | `NotificationKey` | Single line text | Required; ตั้ง Enforce unique values = Yes ถ้า tenant อนุญาต |
-| Task Planning ID | `TaskPlanningID` | Number | Required |
-| Project Name | `ProjectName` | Single line text | Required |
-| Source Status | `SourceStatus` | Number | Required; ค่าปกติ 410 |
-| Deploy Type | `DeployType` | Number | Optional |
-| Source Last Modified | `SourceLastModified` | Date and time | เก็บค่า source เพื่อ audit |
-| Teams Status | `TeamsStatus` | Choice | `Pending`, `Sent`, `Failed`, `Skipped` |
-| Teams Sent At | `TeamsSentAt` | Date and time | ว่างจนกว่าจะสำเร็จ |
-| LINE Status | `LineStatus` | Choice | `Pending`, `Sent`, `Failed`, `Skipped` |
-| LINE Sent At | `LineSentAt` | Date and time | ว่างจนกว่าจะสำเร็จ |
-| Error Message | `ErrorMessage` | Multiple lines text | ห้ามใส่ token, header, password หรือ connection string |
-| Last Attempt At | `LastAttemptAt` | Date and time | ใช้ตรวจ retry |
-| Flow Run ID | `FlowRunId` | Single line text | Optional; ใช้ trace |
+- Site: `https://buzzebees.sharepoint.com/sites/ADOAuto-Approve`
+- List: `Project Planning Deployment Notifications`
+- Connection: `it-support@buzzebees.com`
 
-ให้สร้าง index ที่ `NotificationKey` และ `TaskPlanningID` หาก SharePoint รองรับตามนโยบาย site
+### 4.1 ข้อมูลจาก SQL
 
-ค่า key เริ่มต้น:
+SharePoint ต้องมีคอลัมน์คู่กับ SQL ทุกฟิลด์ที่ Flow อ่านมา โดย map `dbo.Internal_ProjectPlanning.ID` ไปยัง `TaskPlanningID` เพราะ SharePoint มี system `ID` อยู่แล้ว ห้ามสร้าง/ใช้ชื่อ `ID` ซ้ำแทน business key
 
-```text
-{ID}-DeployCompleted
-```
+ฟิลด์ SQL ที่ต้องเก็บ ได้แก่:
 
-หากเจ้าของระบบยืนยันว่า ID เดิมกลับมาเป็น 410 ได้หลาย deployment รอบ ให้หยุดก่อนเปิดใช้และกำหนด key ที่มี deployment identity เช่น `{ID}-{DeploymentRunID}-DeployCompleted` หรือ `{ID}-{LastModifiedDate}-DeployCompleted` ตาม field ที่เจ้าของระบบรับรอง ห้ามใช้ timestamp เป็นตัวแยกรอบโดยการเดาเอง
+`ProjectName`, `Owner`, `SubmitDate`, `TargetDate`, `TargetYear`, `TargetWeek`, `TargetDayOfWeek`, `TargetDay`, `IsPrepared`, `Remark`, `AdditionalRequiredJson`, `Priority`, `Status`, `CompletedDate`, `CreatedBy`, `CreatedDate`, `LastModifiedBy`, `LastModifiedDate`, `DeployType`, `Developer`, `ProjectManager`, `SourceControlNumber`, `BackupPath`, `GetType`, `Description`, `ReleaseRequestID`, `VersionNumber`, `SVNProjectName`, `Server`, `BackupCode`, `ProductionLabel`, `CheckSize`, `DeployDocumentLink`, `StageOneDate`, `StageTwoDate`, `StageThreeDate`, `StageFourDate`, `ProductionStagingLink`, `DocumentSourceCode`, `DocumentCheckAzureProduction`, `DocumentGetMerge`, `DocumentCheckInstance`, `DocumentModule`, `DocumentPlugin`, `DocumentCheckTypeMobile`, `DocumentOther`, `DocumentTableVersion`, `BackupFile`, `Tester`, `StoreFeature`, `UserStoryIds`, `UserStoryHashtag`, `DocumentReleaseRequestOnlineID`, `HasDeployLateReasonLog`, `HasSwapBackReasonLog`, `EpicWorkItemId` และ `TaskPlanningID`
 
-## 4. ขั้นตอนสร้าง Power Automate Flow
+ชนิดข้อมูลให้ยึด SQL: `int` → Number, `bit` → Yes/No, `datetime` → Date and Time, `nvarchar` สั้น → Single line of text, ส่วน Description/Remark/JSON/User Story/ข้อความยาว → Multiple lines of text
 
-สร้าง flow ใหม่ชื่อชั่วคราว `Project Planning Deployment Notification - STG` และตั้ง Concurrency control ของ trigger เป็น On, Degree of Parallelism = `1` ระหว่าง pilot
+### 4.2 คอลัมน์ควบคุม Flow
 
-### Trigger และ query
+| คอลัมน์ | ชนิด | หน้าที่ |
+|---|---|---|
+| `NotificationKey` | Single line of text | key ของ notification/transition |
+| `PreviousSourceStatus` | Number | สถานะก่อนหน้า |
+| `SourceStatus` | Number | สถานะล่าสุดจาก SQL |
+| `TeamsStatus` | Choice | `Pending`, `Sent`, `Failed`, `Skipped` |
+| `TeamsSentAt` | Date and Time | เวลาส่ง Teams สำเร็จ |
+| `LineStatus` | Choice | `Pending`, `Sent`, `Failed`, `Skipped` |
+| `LineSentAt` | Date and Time | เวลาส่ง LINE สำเร็จ |
+| `SourceLastModified` | Date and Time | ค่า LastModifiedDate จาก SQL |
+| `LastAttemptAt` | Date and Time | เวลาพยายามส่งล่าสุด |
+| `FlowRunId` | Single line of text | trace run |
+| `TransitionKey` | Single line of text | ป้องกัน transition เดิมซ้ำ |
+| `ErrorMessage` | Multiple lines of text | ข้อผิดพลาดที่ sanitize แล้ว |
 
-1. **Recurrence** (Built-in): ตั้งช่วง 2–5 นาทีตาม load และ SLA; ใช้ timezone ของ environment ที่ทีมกำหนดให้ชัดเจน
-2. **SQL Server – Execute a SQL query (V2)** หรือ action แบบ read-only ที่องค์กรอนุมัติ: เลือก connection ของ STG เท่านั้น ใช้ query แบบ parameterized/allowlist ตาม connector เช่น
+### 4.3 ข้อจำกัดของ `PreviousSourceStatus` และประวัติการเปลี่ยนแปลง
 
-   ```sql
-   SELECT ID, ProjectName, Status, DeployType, LastModifiedDate
-   FROM dbo.Internal_ProjectPlanning
-   WHERE Status = 410
-   ```
+`PreviousSourceStatus` ใน Main list เป็นเพียงสถานะก่อนหน้าทันทีของรอบซิงก์ล่าสุด ไม่ใช่ประวัติสะสม เมื่อ Flow อัปเดต `SourceStatus` เสร็จ ทั้งสองคอลัมน์จึงอาจเท่ากันได้ เช่น `400/400` หรือ `410/410` ซึ่งเป็นพฤติกรรมที่คาดหมายเมื่อรอบล่าสุดไม่พบ transition ใหม่
 
-   หาก query action ไม่อนุญาตใน tenant ให้ใช้ **Get rows (V2)** พร้อม table/schema และ Filter Query ที่เทียบเท่า โดยต้องยืนยัน syntax กับ connector ก่อน
+หากต้องการตรวจว่า Task เปลี่ยนสถานะกี่ครั้งและเปลี่ยนจากอะไรเป็นอะไร ต้องมีรายการแยกชื่อ `Project Planning Deployment Status History` โดยมีคอลัมน์ `Title`, `TaskPlanningID` (Number), `PreviousStatus` (Number), `CurrentStatus` (Number), `ChangedAt` (Date and Time), `TransitionKey` (Single line of text), `FlowRunId` (Single line of text) และ `ProjectName` (Single line of text)
 
-3. **Filter array** (Data Operations): กรอง `Status` เป็น integer `410` อีกชั้นหนึ่ง และตัดแถวที่ `ID` หรือ `ProjectName` ว่าง
-4. **Apply to each**: ใช้ผลจาก Filter array; ใน pilot ให้ปิด concurrency ของ loop ด้วย หรือคง sequential execution เพื่อไม่ให้รายการเดียวกันชนกัน
+Flow จะสร้างรายการใน History list เฉพาะเมื่อมี Main list เดิมและ `SourceStatus` เดิมไม่เท่ากับสถานะ SQL ปัจจุบัน ส่วนรายการใหม่ให้เป็น baseline โดยยังไม่ถือเป็น transition แจ้งเตือน วิธีนี้ทำให้การนับจำนวนครั้งไม่ขึ้นกับการเขียนทับ Main list และไม่ต้องพึ่ง `SourceSnapshotJson`
 
-### Dedup และ Teams
+## 5. สิ่งที่ดำเนินการเรียบร้อยแล้ว
 
-5. **Compose – NotificationKey**: `concat(string(item()?['ID']), '-DeployCompleted')`
-6. **SharePoint – Get items**: เลือก list log และ OData Filter Query เป็น `NotificationKey eq '<ค่า key ที่ encode แล้ว>'`; จำกัด Top Count = 1
-7. **Condition – Existing log**: ถ้าพบรายการ ให้ใช้รายการนั้น; ถ้าไม่พบให้ **SharePoint – Create item** ด้วย `TeamsStatus=Pending`, `LineStatus=Pending`, `SourceStatus=410` และข้อมูล source
-8. **Condition – Teams not Sent**: ทำต่อเมื่อ `TeamsStatus` ไม่เท่ากับ `Sent`
-9. **Microsoft Teams – Post a message in a chat or channel**: เลือก group chat ที่เจ้าของระบบระบุ และใช้ข้อความ `I'm going to deploy {ProjectName}`
-10. ถ้าสำเร็จ ใช้ **SharePoint – Update item** ตั้ง `TeamsStatus=Sent`, `TeamsSentAt=utcNow()`, ล้าง/คง error ที่ไม่เกี่ยวกับ Teamsตามนโยบาย; ถ้าล้มเหลว ให้ตั้ง `TeamsStatus=Failed` และ error แบบ sanitize แล้วจบรายการนั้น ไม่ส่ง LINE ต่อในรอบเดียวกัน
+- ยืนยันความหมายสถานะ `400 = Ready to Deploy`, `410 = Deploy Done`
+- ยืนยัน SQL source `stg-sql-buzzebees.dbo.Internal_ProjectPlanning`
+- เชื่อมต่อ SQL ด้วย `IT SQL connector` ได้สำเร็จ
+- สร้าง/นำเข้าและเปิดใช้งาน Flow รุ่นก่อนหน้าใน Power Automate
+- จัดทำแพ็กเกจ `OperationsHub-ProjectPlanningDeploymentNotificationv1.0.36.zip` แต่ Import ใน environment ไม่สำเร็จ จึงยังไม่ถือเป็นรุ่นใช้งาน
+- ยืนยันจาก run จริงของ `.35` ว่า SQL → SharePoint และการค้นหารายการด้วย `TaskPlanningID` ทำงานสำเร็จ
+- จัดทำแพ็กเกจ `.38` จากฐาน `.35` เพื่อเพิ่มการบันทึก `PreviousSourceStatus` และ `TransitionKey` แต่ Import ไม่ผ่าน จึงไม่ใช้รุ่นนี้
+- จัดทำแพ็กเกจ `.39` โดยคงโครงสร้าง package/manifest ของรุ่น `.35` ที่ Import ได้ และเพิ่มเฉพาะ `PreviousSourceStatus` กับ `TransitionKey` ในขั้นตอน Update item; รอผู้ใช้ Import และทดสอบ
+- ปรับ query ให้เลือกข้อมูลตาม `TargetDate` ของวันนี้ และไม่กรองเฉพาะ `Status=410`
+- เพิ่ม `Get items for row` เพื่อค้นหา SharePoint ด้วย `TaskPlanningID`
+- เพิ่มเงื่อนไข `SourceItemExists`
+- ตรวจ run ล่าสุดแล้ว: `Get rows V2`, `Get items`, `Apply to each SourceRow` สำเร็จ
+- ยืนยันจาก run จริงว่ารายการเดิมเข้า True branch และ `Update item` สำเร็จด้วย HTTP 200 จึงไม่สร้างซ้ำ
+- รองรับรายการใหม่เข้า False branch เพื่อสร้างรายการใหม่
+- มีคอลัมน์ข้อมูล SQL แยกครบตามแบบจำลอง 1:1 เช่น `Description`, `ReleaseRequestID`, `UserStoryIds`, `UserStoryHashtag`
+- ใช้ชื่อเวอร์ชันตามมาตรฐาน `OperationsHub-ProjectPlanningDeploymentNotificationv1.0.xx`
 
-### LINE และ retry
+## 6. สถานะงานปัจจุบัน
 
-11. **Condition – LINE not Sent**: ทำต่อเมื่อ `LineStatus` ไม่เท่ากับ `Sent`; ถ้า Teams ยังไม่ `Sent` ให้ข้าม LINE
-12. **HTTP**: `POST https://api.line.me/v2/bot/message/push`
+| งาน | สถานะ | หมายเหตุ |
+|---|---|---|
+| SQL connectivity | เสร็จแล้ว | อ่านข้อมูลได้ |
+| Daily TargetDate scope | เสร็จแล้ว | อ่านรายการของวันปัจจุบัน |
+| Full-row snapshot | อยู่ระหว่างยืนยัน | `.35` เขียนข้อมูลเข้า SharePoint ได้; ต้องตรวจครบทุกคอลัมน์ใน environment จริง |
+| SharePoint upsert/dedup | ผ่านการทดสอบในรุ่นก่อนหน้า | รายการเดิม update; รายการใหม่ create; ต้องยืนยันซ้ำหลัง Import `.35` |
+| Previous/current status | มีโครงสร้างแล้ว | ต้องตรวจค่าหลัง run ในรายการจริง |
+| Transition `400 → 410` | มีโครงสร้างประเมินแล้ว | ยังต้องทดสอบข้อมูลที่เปลี่ยนจริง |
+| Teams notification | ยังไม่เปิดใช้งาน | ปลายทางพร้อม แต่ยังต้องเพิ่ม/ตรวจ action ส่งจริง |
+| LINE notification | ยังไม่เปิดใช้งาน | ต้องตรวจ API route, token และ HTTP action |
+| Notification Log page | มีแผน/โค้ดแยกจาก report เดิม | ต้องตรวจ production |
+| Production cutover | ยังไม่เสร็จ | คง `.35` เป็นรุ่นใช้งานจนกว่าจะมีแพ็กเกจรุ่นใหม่ที่ Import และทดสอบผ่าน |
 
-   Headers:
+## 7. ขั้นตอนถัดไป
 
-   ```text
-   Content-Type: application/json
-   Authorization: Bearer <ค่า secret จาก secure configuration เท่านั้น>
-   ```
+1. สร้าง SharePoint list `Project Planning Deployment Status History` ตาม schema ในข้อ 4.3 โดยไม่ลบ Main list หรือข้อมูลเดิม
+2. เพิ่มใน Flow ให้เปรียบเทียบ `SourceStatus` เดิมกับ `Status` ปัจจุบันจาก SQL
+3. ถ้าค่าต่างกัน ให้ `Create item` ใน History list; ถ้าเท่ากันให้ข้าม เพื่อไม่สร้างประวัติซ้ำ
+4. คงการ upsert Main list และ `PreviousSourceStatus` เดิมไว้ ไม่ใช้เป็น audit log
+5. ทดสอบ 3 กรณี: รายการใหม่เป็น baseline, `400 → 410` สร้าง History 1 รายการ, รันซ้ำโดยสถานะเดิมไม่สร้างซ้ำ
+6. ตรวจจาก History list ว่าสามารถนับจำนวน transition และดูค่าเก่า/ค่าใหม่ได้จริง
+7. เพิ่ม/เปิด Teams action ไปยัง `Test Monitor Send Message`
+8. บันทึก `TeamsStatus`, `TeamsSentAt`, `ErrorMessage` และเชื่อม LINE ผ่าน API route
+9. ทดสอบ retry แยกช่องทาง ตรวจ duplicate key/concurrency และตรวจว่าไม่มี Flow เดิมส่งซ้ำ ก่อนประกาศใช้งาน production
 
-   Body:
+## 8. เกณฑ์ถือว่างานเสร็จ
 
-   ```json
-   {
-     "to": "<LINE_GROUP_ID จาก secure configuration>",
-     "messages": [{
-       "type": "text",
-       "text": "I'm going to deploy @{items('Apply_to_each')?['ProjectName']}"
-     }]
-   }
-   ```
+- ข้อมูล TargetDate วันนี้ถูกเก็บใน SharePoint ครบทุกฟิลด์ที่กำหนด
+- การรันซ้ำไม่สร้างรายการซ้ำ โดยใช้ `TaskPlanningID`
+- baseline `400` ไม่ส่งข้อความ
+- transition `400 → 410` ส่ง Teams/LINE ครั้งเดียวต่อ `TransitionKey`
+- retry ได้โดยไม่ส่งช่องทางที่สำเร็จแล้วซ้ำ
+- SharePoint ตรวจสอบสถานะและเวลาแยก Teams/LINE ได้
+- Flow ทำงานต่อเนื่องและไม่มี sender เดิมส่งซ้ำ
 
-13. ตรวจ status code 2xx; ถ้าสำเร็จให้ Update item เป็น `LineStatus=Sent`, `LineSentAt=utcNow()`; ถ้าล้มเหลวให้ `LineStatus=Failed` และเก็บเฉพาะรหัส/ข้อความที่ sanitize แล้ว เช่น `LINE push failed: HTTP 401` ไม่เก็บ Authorization header หรือ response ที่อาจมีข้อมูลลับ
-14. ตั้ง retry policy ของ HTTP ตามนโยบาย เช่น exponential retry สำหรับ timeout/429/5xx และไม่ retry อัตโนมัติสำหรับ 4xx ที่เป็น configuration/authentication error; การรันครั้งถัดไปจะอ่าน log แล้ว retry เฉพาะช่องทางที่ไม่ใช่ `Sent`
+## 9. ข้อควรระวัง
 
-## 5. First run / dry-run โดยไม่แจ้งย้อนหลัง
+- ห้ามแก้ schema หรือข้อมูล SQL จาก Flow
+- ห้ามใส่ password/token/connection string ลงเอกสาร ZIP source หรือ run output
+- ห้ามใช้ SharePoint system `ID` แทน `TaskPlanningID`
+- ห้ามสร้าง row ใหม่ทุก polling รอบเมื่อ `TaskPlanningID` เดิมมีอยู่แล้ว
+- ข้อมูลจาก SQL ต้องเก็บในคอลัมน์ SharePoint โดยตรง ไม่เก็บซ้ำเป็น JSON
+- `PreviousSourceStatus` ไม่ใช่ audit history; ห้ามใช้คอลัมน์นี้เพื่อสรุปจำนวนครั้งที่สถานะเปลี่ยน
+- ห้ามสร้าง History row เมื่อสถานะ SQL เท่ากับ `SourceStatus` เดิม เพราะจะทำให้เกิดรายการซ้ำทุก polling รอบ
+- ตารางต้นทางเป็น current-state table หากเปลี่ยนหลายครั้งระหว่างรอบ polling อาจเห็นเฉพาะสถานะปลายทาง
 
-ก่อนเปิด action ส่งข้อความจริง ให้ใช้วิธีใดวิธีหนึ่งและบันทึกใน runbook ของ environment:
+## 10. Notification Log
 
-- **Dry-run flag**: เพิ่ม environment variable/ตัวแปร `NOTIFICATION_DRY_RUN=true`; flow ยังอ่าน SQL และเขียน log ได้ แต่ตั้ง Teams/LINE เป็น `Skipped` พร้อม `ErrorMessage=Dry-run` โดยไม่เรียก connector ส่งข้อความ
-- **Cutoff**: เพิ่มเงื่อนไข `LastModifiedDate >= <UTC cutoff ที่ทีมอนุมัติ>` และเริ่มจากเวลาเปิด pilot
-- **รายการทดสอบ**: จำกัด `ID` เป็น test record ที่ DBA/owner ระบุ และเปลี่ยนกลับเป็น allowlist/เงื่อนไขปกติหลังยืนยันผล
+Notification Log ต้องเป็นเมนูแยกจาก Deployment Report เดิม เพื่อไม่ให้ผู้ใช้สับสน โดยแสดงอย่างน้อย Task Planning ID, Project Name, SourceStatus, PreviousSourceStatus, TransitionKey, TeamsStatus, LineStatus, เวลาอัปเดต และข้อผิดพลาดที่ไม่เปิดเผย secret
 
-ห้ามเปิด flow ครั้งแรกด้วยเงื่อนไข `Status=410` อย่างเดียว เพราะจะส่งย้อนหลังให้รายการเก่าทั้งหมดได้
+หน้านี้เป็น read-only สำหรับตรวจสอบข้อมูลและ log ไม่เปลี่ยนข้อมูลต้นทาง
 
-## 6. Configuration และ secrets ที่ผู้ดูแลต้องตั้งเอง
-
-- SQL Server host, database, schema/table และ STG environment ที่ Flow ใช้
-- SQL connection/credential หรือ on-premises gateway ที่มี SELECT-only permission ต่อ `dbo.Internal_ProjectPlanning`
-- SharePoint site URL, list name และสิทธิ์ของ connection
-- Teams group chat/team/channel ปลายทาง และสิทธิ์ของ Teams connection
-- `LINE_CHANNEL_ACCESS_TOKEN` ใน Azure Key Vault/secure input/secret store ที่องค์กรอนุมัติ
-- `LINE_GROUP_ID` ใน secure configuration; ต้องเป็น group ที่ bot เข้าร่วมแล้ว
-- `NOTIFICATION_DRY_RUN`, polling interval, cutoff และ retention ของ log ตามนโยบาย
-
-ห้ามใส่ค่าเหล่านี้ลง source code, ZIP, Git, Compose ที่แสดงค่า, run history หรือเอกสาร หากพบ token/password ใน log ให้ rotate ทันทีและลบการแสดงผลตามกระบวนการ incident ขององค์กร
-
-## 7. Prerequisite และคำถามที่ต้องยืนยัน
-
-1. SQL Server/database ของ STG ที่ Flow จะเชื่อมต่อได้คืออะไร และ gateway/network route พร้อมหรือไม่
-2. Identity ของ Flow ได้ SELECT-only จริงหรือไม่ และ query นี้ผ่าน performance review หรือไม่
-3. `ID` เป็น key ที่ไม่ซ้ำหรือไม่ และรายการเดิมสามารถกลับเข้า Status 410 หลาย deployment รอบหรือไม่
-4. `LastModifiedDate` เป็น timezone ใด และค่าเปลี่ยนเมื่อใด
-5. Teams group chat ปลายทางและสิทธิ์ของ connection คืออะไร
-6. LINE Official Account เปิด Messaging API แล้วหรือยัง, bot ถูกเชิญเข้า group แล้วหรือยัง และมี `LINE_GROUP_ID` ที่ตรวจสอบแล้วหรือไม่
-7. มี Forms-triggered flow เดิมส่ง Teams สำหรับ deployment หรือไม่ ชื่อ/owner/environment/run history คืออะไร
-
-หากยังไม่มี LINE prerequisites ให้ทำ flow ใน dry-run และทดสอบ Teams/log ได้ โดยไม่ส่ง LINE จริง
-
-## 8. แผนป้องกันระบบเดิมส่งซ้ำและการย้ายจาก Forms
-
-ค้น repository แล้วไม่พบหลักฐานของ Forms-triggered deployment flow นี้ จึงยังสรุปไม่ได้ว่าใน Power Automate tenant มี flow ดังกล่าวหรือไม่ ให้เจ้าของ tenant ตรวจจาก Power Automate inventory และ run history ก่อนเปิด flowใหม่
-
-แผนย้ายที่ปลอดภัย:
-
-1. Export/inventory ชื่อ flow เดิม, owner, environment, trigger และ action ส่ง Teams โดยไม่แก้ไข
-2. สร้าง flow ใหม่เป็น STG/pilot ด้วย dry-run และ notification log แยก list หรือแยก environment
-3. เปรียบเทียบรายการที่ flow ใหม่จะส่งกับ run history ของ Forms flow เพื่อหาช่วงซ้ำ
-4. กำหนด owner ให้ flow เดียวเป็นผู้ส่ง deployment notification และทำ change window ที่อนุมัติแล้ว
-5. หลัง cutover ให้ปิด trigger/แก้ flow เดิมโดยผู้มีอำนาจเท่านั้น พร้อมเก็บ export เป็น historical artifact; ห้าม agent ปิดหรือลบ production flow อัตโนมัติ
-
-## 9. ข้อจำกัดและความเสี่ยง
-
-- ยังไม่มีการทดสอบ connector จริง, SQL connectivity, Teams, LINE หรือ Power Automate run
-- ไม่ยืนยันว่า Filter Query ของ SQL connector ใน tenant รองรับรูปแบบเดียวกับตัวอย่าง ต้อง validate ใน STG
-- การตั้ง concurrency = 1 ลด race ได้แต่ลด throughput; หาก polling ใช้เวลานานต้องทบทวน batch size/partition โดยไม่ลดความถูกต้องของ dedup
-- หาก SharePoint ไม่มี unique constraint หรือมี parallel run จาก flow อื่น อาจเกิด duplicate ได้ ต้องใช้ concurrency และ/หรือกลไก claim ที่เจ้าของระบบอนุมัติ
-- การส่ง Teams สำเร็จแต่การบันทึก log ล้มเหลวมีความเสี่ยงส่งซ้ำในรอบถัดไป จึงต้อง monitor SharePoint connector และพิจารณา idempotency/lock ที่เหมาะสมก่อน production
-- ห้ามใช้ source table เป็น notification log และห้ามเปลี่ยน schema เพื่อแก้ปัญหา dedup
-
-## 10. สิ่งที่ยังไม่ได้ทำในงานนี้
-
-ไม่ได้เชื่อมต่อ production/STG, ไม่ได้อ่านแถวข้อมูล, ไม่ได้ส่งข้อความ, ไม่ได้แก้ Power Automate flow เดิม, ไม่ได้สร้างหรือแก้ ZIP package และไม่ได้รัน tests ตามข้อจำกัดของคำขอ
-
-## 11. หน้าตรวจสอบ Notification Log ใน Deployment Report
-
-เพิ่มเมนู **Notification Log** แยกจาก Deployment Report เดิม เพื่อให้ตรวจรายการใน SharePoint โดยไม่ปะปนกับ deployment event จาก Azure DevOps:
-
-- หน้า: `/deployment-notification-log.html` (เมนูใน Deployment Report)
-- API อ่านอย่างเดียว: `GET /api/project-planning-notification-log?top=500`
-- จำกัดสิทธิ์ API และหน้าเว็บด้วย role `it_support_approve` หรือ `admin`
-- ตัวกรองหน้าเว็บ: Project, Task Planning ID, Teams status และ LINE status
-- API ส่งกลับเฉพาะคอลัมน์ที่จำเป็น และไม่เปิดเผยรายละเอียดข้อผิดพลาดจาก upstream ให้ browser
-
-API ใช้ app settings เฉพาะของ Notification Log หากมี และ fallback ไปยัง Graph/SharePoint settings ที่ระบบใช้อยู่แล้ว (`AAD_TENANT_ID`, `AAD_CLIENT_ID`, `AAD_CLIENT_SECRET`, `SHAREPOINT_HOSTNAME`, `SHAREPOINT_SITE_PATH`) ได้ โดย list name ยังคงเป็น `Project Planning Deployment Notifications` หากไม่ได้กำหนดค่าเฉพาะ วิธีนี้ช่วย reuse credential เดิมโดยไม่ต้องคัดลอก secret ลง setting ซ้ำ
-
-หากยังไม่มี settings เดิมหรือจำเป็นต้องใช้ app registration แยก ผู้ดูแลตั้งค่า App Settings ต่อไปนี้ใน Azure Static Web Apps/Functions ของ **environment ที่อนุมัติ** (แนะนำใช้ Key Vault reference สำหรับ secret):
-
-| App Setting | ค่า |
-|---|---|
-| `PROJECT_PLANNING_NOTIFICATION_SP_TENANT_ID` | Tenant ID |
-| `PROJECT_PLANNING_NOTIFICATION_SP_CLIENT_ID` | App registration สำหรับอ่าน notification log |
-| `PROJECT_PLANNING_NOTIFICATION_SP_CLIENT_SECRET` | Secret ใน secure configuration เท่านั้น |
-| `PROJECT_PLANNING_NOTIFICATION_SP_HOSTNAME` | SharePoint hostname เช่น `contoso.sharepoint.com` |
-| `PROJECT_PLANNING_NOTIFICATION_SP_SITE_PATH` | Site path เช่น `/sites/ADOAuto-Approve` |
-| `PROJECT_PLANNING_NOTIFICATION_SP_LIST_NAME` | `Project Planning Deployment Notifications` |
-
-ให้ app registration ได้สิทธิ์ Microsoft Graph แบบ least privilege สำหรับอ่าน list นี้เท่านั้น (เช่น `Sites.Selected` พร้อม site grant แบบ Read ตามกระบวนการอนุมัติของ tenant) ห้ามนำค่า secret ไปใส่ใน `local.settings.json`, source control, browser หรือ log. หากยังไม่ตั้งค่า API จะตอบ `NOT_CONFIGURED` และหน้าเว็บจะแสดงสถานะรอเชื่อมต่อแทนข้อมูลจำลอง.

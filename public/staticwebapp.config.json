@@ -52,6 +52,7 @@
     { "route": "/api/deployments", "methods": ["GET", "POST"], "allowedRoles": ["it_support_approve", "admin"] },
     { "route": "/api/deployment-summary", "methods": ["GET"], "allowedRoles": ["it_support_approve", "admin"] },
     { "route": "/api/project-planning-notification-log", "methods": ["GET"], "allowedRoles": ["it_support_approve", "admin"] },
+    { "route": "/api/project-planning-line-notification", "methods": ["POST"], "allowedRoles": ["anonymous"] },
     { "route": "/api/deployment-master", "methods": ["GET"], "allowedRoles": ["it_support_approve", "admin"] },
     { "route": "/api/deployment-master", "methods": ["POST", "PUT"], "allowedRoles": ["admin"] },
     { "route": "/api/deployment-audit", "methods": ["GET"], "allowedRoles": ["it_support_approve", "admin"] },

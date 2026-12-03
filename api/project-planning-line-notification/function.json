@@ -1,0 +1,6 @@
+{
+  "bindings": [
+    { "authLevel": "anonymous", "type": "httpTrigger", "direction": "in", "name": "req", "methods": ["post"], "route": "project-planning-line-notification" },
+    { "type": "http", "direction": "out", "name": "res" }
+  ]
+}
