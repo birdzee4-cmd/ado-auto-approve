@@ -227,6 +227,8 @@ async function init() {
   // Activate the daily monitor before loading the heavier events history so a
   // refresh never exposes the legacy Deployment view as the default screen.
   companyMonitor.activate();
+  const requestedView = window.location.hash === '#pr-tracking' ? 'ติดตาม PR / CI-CD' : window.location.hash === '#company-monitor' ? 'Monitor งานประจำวัน' : '';
+  if (requestedView) [...document.querySelectorAll('.nav-links .nav-link')].find(link => link.textContent.trim() === requestedView)?.click();
   await loadEvents();
 }
 init().catch(error => {
