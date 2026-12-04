@@ -175,6 +175,16 @@ export function initCompanyMonitor() {
         group.classList.toggle('pair-review', hasRelatedSuccess);
         group.classList.toggle('pair-unmatched', !hasRelatedSuccess);
       });
+      summary.querySelectorAll('.company-pair-group > article.company-job').forEach(article => {
+        const factLabels = ['Request By :', 'Build fail ค้าง', 'ทั้งวัน', 'Commit ล่าสุด', 'ล่าสุด', 'Fail ล่าสุด'];
+        const facts = [...article.querySelectorAll(':scope > p')].filter(p => factLabels.some(label => p.textContent.trim().startsWith(label)));
+        if (!facts.length) return;
+        const panel = document.createElement('div'); panel.className = 'company-summary-facts';
+        const left = document.createElement('div'); left.className = 'company-summary-facts-left';
+        const right = document.createElement('div'); right.className = 'company-summary-facts-right';
+        facts.forEach((fact, index) => (index < 3 ? left : right).append(fact));
+        panel.append(left, right); article.append(panel);
+      });
     });
   }
   async function load() {
