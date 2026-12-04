@@ -179,8 +179,18 @@ module.exports = async function (context, req) {
             if (diagnosticInfo.ok && diagnosticInfo.diagnostics) {
                 const diag = diagnosticInfo.diagnostics;
                 failedTaskName = diagnosticInfo.failedTask && diagnosticInfo.failedTask.name || '';
+                const primaryFailure = diag.primaryFailure || {};
+                const exactError = diag.exactError || primaryFailure.exactError || {};
                 failMessage += `### 🔍 วิเคราะห์สาเหตุหลัก (Rule Engine)\n`;
                 failMessage += `${diag.rootCauseSummary || diag.description || diag.title}\n\n`;
+                failMessage += `#### ❌ จุดที่มีปัญหาจริง\n`;
+                failMessage += `| Field | Value |\n|---|---|\n`;
+                failMessage += `| Failed task | ${escapeMarkdown(failedTaskName || primaryFailure.taskName || '-')} |\n`;
+                failMessage += `| Error code | \`${escapeMarkdown(diag.errorKey || exactError.code || 'GENERIC_ERROR')}\` |\n`;
+                if (exactError.file) failMessage += `| File | \`${escapeMarkdown(exactError.file)}${exactError.line ? `:${escapeMarkdown(exactError.line)}` : ''}${exactError.column ? `:${escapeMarkdown(exactError.column)}` : ''}\` |\n`;
+                if (exactError.command) failMessage += `| Command | \`${escapeMarkdown(exactError.command)}\` |\n`;
+                if (exactError.message) failMessage += `| Actual error | \`${escapeMarkdown(exactError.message)}\` |\n`;
+                failMessage += `\n`;
                 failMessage += `| Field | Value |\n|---|---|\n`;
                 failMessage += `| Root Cause Key | ${escapeMarkdown(diag.errorKey)} |\n`;
                 failMessage += `| Analysis | ${escapeMarkdown(diag.status)} / ${escapeMarkdown(diag.confidence)} confidence |\n\n`;
@@ -191,6 +201,12 @@ module.exports = async function (context, req) {
                         failMessage += `- ${escapeMarkdown(item.taskName || failedTaskName)} line ${escapeMarkdown(item.lineNumber)}: \`${escapeMarkdown(item.text)}\`\n`;
                     }
                     failMessage += `\n`;
+                }
+                if (diag.snippet) {
+                    const startLine = Number(diag.startLineNumber || 1);
+                    failMessage += `#### 💻 Code / Log ที่เกิดปัญหา (เริ่มบรรทัด ${startLine})\n`;
+                    const codeFence = String.fromCharCode(96).repeat(3);
+                    failMessage += `${codeFence}text\n${String(diag.snippet).slice(0, 3500)}\n${codeFence}\n\n`;
                 }
                 failMessage += `#### 🛠️ แนวทางแก้ไข\n`;
                 for (const sol of diag.solutions || []) {
