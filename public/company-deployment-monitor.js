@@ -45,6 +45,14 @@ export function initCompanyMonitor() {
     'legacy-replacement': 'จับคู่แล้ว · Legacy Mapping'
   }[failure?.correlationType] || 'ยังไม่ยืนยันการจับคู่');
   const correlationClass = failure => failure?.manual ? 'company-correlation company-correlation-manual' : failure?.recovery ? `company-correlation company-correlation-${String(failure.correlationType || 'matched').replace(/[^a-z0-9-]/gi, '-')}` : 'company-correlation company-correlation-pending';
+  const correlationReason = failure => {
+    if (failure?.manual) return { label: 'ยืนยันโดยผู้ดูแล', tone: 'manual', detail: 'ปิดประเด็นด้วยการยืนยันแบบ manual' };
+    if (!failure?.recovery) return { label: failure?.candidate ? 'หลักฐานไม่พอ' : 'ยังไม่พบคู่', tone: 'pending', detail: failure?.candidate ? 'พบ Complete ภายหลัง แต่ยังยืนยันว่าเป็นงานใหม่หลัง Fail ไม่ได้' : 'ยังไม่พบ Build Success ที่ผ่านเงื่อนไขภายในวันเดียวกัน' };
+    const map = { 'same-build': ['Build เดิม', 'Build ID เดียวกันเปลี่ยนจาก Fail เป็น Success'], 'same-pipeline': ['Pipeline เดิม', 'Project / Environment / Type / Branch เดียวกัน และเป็นงานถัดไป'], 'same-commit-cross-pipeline': ['Commit เดียวกัน · Pipeline เปลี่ยน', 'Commit ตรงกัน แม้ Pipeline ต่างกัน'], 'same-commit-cross-project': ['Commit เดียวกัน · Project/Type เปลี่ยน', 'Commit ตรงกัน แต่ Project หรือประเภทต่างกัน'], 'legacy-replacement': ['Legacy Mapping', 'จับคู่จากกฎ mapping เดิมของระบบ'] };
+    const [label, detail] = map[failure.correlationType] || ['จับคู่แล้ว', 'ระบบพบงาน Success ที่สัมพันธ์กับ Fail'];
+    return { label, tone: failure.confidence === 'high' ? 'high' : 'medium', detail, confidence: failure.confidence === 'high' ? 'ความมั่นใจสูง' : 'ความมั่นใจปานกลาง' };
+  };
+  const matchEvidence = failure => { const reason = correlationReason(failure); return `<div class="match-evidence match-evidence-${reason.tone}"><strong>${esc(reason.label)}</strong><span>${esc(reason.detail)}</span>${reason.confidence ? `<small>${esc(reason.confidence)}${failure.evidence === 'complete-after-deploy-failure-same-commit' ? ' · Success เสร็จหลัง Deploy fail' : ''}</small>` : ''}${failure.recovery ? `<small>Fail ${esc(failure.failed?.id)} → Success ${esc(failure.recovery.id)}</small>` : ''}</div>`; };
   function card(item) {
     const link = item.azureBuildId ? `https://dev.azure.com/buzzebees/Buzzebees/_build/results?buildId=${encodeURIComponent(item.azureBuildId)}` : '';
     const tone = item.status === 'complete' ? 'success' : item.status.includes('fail') ? 'failure' : 'pending';
@@ -87,6 +95,27 @@ export function initCompanyMonitor() {
     if (!project) return;
     const commit = item => { const value = String(item?.commitId || '').trim(); return value ? `<span title="${esc(value)}">${esc(value.slice(0, 8))}</span>` : 'ไม่พบ Commit'; };
     $('companyProjectBody').innerHTML = `<h2 id="companyProjectTitle">${esc(name)}</h2><p>${esc(environment)} · วันที่ ${esc(tracking.date)} · ประวัติทั้งวัน ไม่จำกัดตัวกรองสถานะบนหน้าหลัก</p><p>${project.totalRuns} งาน · Fail ${project.failedCount} ครั้ง · กลับมาสำเร็จ ${project.recoveredCount} ครั้ง · Build fail ค้าง ${project.openBuild} · Deploy fail ค้าง ${project.openDeploy}</p><p class="heading-help">${esc(tracking.note)} · ระยะเวลาค้างนับถึง ${esc(time(tracking.asOf))}</p><h3>Fail และงานสำเร็จถัดไป</h3><div class="table-wrap"><table class="records-table"><thead><tr><th>งานที่ Fail / ประเภท / Branch</th><th>Commit</th><th>เวลา Fail</th><th>งานสำเร็จถัดไป</th><th>ผลติดตาม</th></tr></thead><tbody>${project.failures.map(failure => `<tr><td>${buildLink(failure.failed)} · ${esc(labels[failure.failed.status])}<br>${esc(failure.failed.projectType)} · ${esc(failure.failed.branch)}</td><td>${commit(failure.failed)}</td><td>${esc(time(failure.failed.updatedAt))}</td><td>${failure.recovery ? `${buildLink(failure.recovery)}<br>Commit ${commit(failure.recovery)}<br>${esc(time(failure.recovery.updatedAt))}<br>กลับมาสำเร็จภายใน ${esc(elapsed(failure.durationSeconds))}` : failure.candidate ? `${buildLink(failure.candidate)}<br>พบ Complete ภายหลัง แต่ยังยืนยันว่าเป็น Build ใหม่หลัง Fail ไม่ได้` : '-'}</td><td>${failure.recovery ? 'กลับมาสำเร็จตาม Monitor' : failure.retry ? `กำลังลองใหม่: ${buildLink(failure.retry)}` : failure.candidate ? 'ยังไม่ปิด Fail · หลักฐานไม่พอ' : 'ยังไม่พบงานสำเร็จภายในวันนี้'}${!failure.recovery ? `<br>ค้าง ${esc(elapsed(failure.durationSeconds))}` : ''}</td></tr>`).join('') || '<tr><td colspan="5">ไม่พบ Fail ในประวัติที่เก็บได้</td></tr>'}</tbody></table></div><h3>ทุกงานและสถานะที่ตรวจพบ · ล่าสุดก่อน</h3><div class="table-wrap"><table class="records-table"><thead><tr><th>เวลา Update</th><th>Build / งาน</th><th>Commit</th><th>ผล</th><th>ประเภท / Branch</th><th>ผู้ขอ</th><th>ระยะเวลา</th></tr></thead><tbody>${project.timeline.map(item => `<tr class="${item.status.includes('fail') ? 'company-history-failed' : ''}"><td>${esc(time(item.updatedAt))}</td><td>${buildLink(item)}</td><td>${commit(item)}</td><td>${esc(labels[item.status] || item.status)}</td><td>${esc(item.projectType)}<br>${esc(item.branch)}</td><td>${esc(item.requestedBy || '-')}</td><td>${esc(item.duration || '-')}</td></tr>`).join('')}</tbody></table></div><p class="heading-help">Build เดิมเปลี่ยนสถานะจะแสดงหลายแถว แต่ไม่นับการ polling ซ้ำเป็นงานใหม่ ประวัติจำกัดเฉพาะวันที่เลือกและข้อมูลที่ระบบเคยตรวจพบ</p>`;
+    const matched = project.failures.filter(failure => failure.recovery || failure.manual).length;
+    const guide = document.createElement('div');
+    guide.className = 'match-inspection-guide';
+    guide.innerHTML = `<strong>สรุปการจับคู่: ${matched} จับคู่แล้ว · ${project.failures.length - matched} รอตรวจสอบ</strong><span>ตรวจตามลำดับ Build เดิม → Pipeline / Project / Branch เดิม → Commit เดียวกัน โดยแต่ละแถวจะแสดงเหตุผลและความมั่นใจของระบบ</span>`;
+    $('companyProjectBody').prepend(guide);
+    const inspector = document.createElement('section');
+    inspector.className = 'match-inspector';
+    inspector.innerHTML = `<div class="match-inspector-head"><div><h3>มุมมองตรวจสอบการจับคู่</h3><p>แสดงข้อมูลจากผลจับคู่เดิมเพื่อเทียบหลักฐานได้ในจุดเดียว</p></div><div class="match-inspector-filters"><button type="button" data-match-filter="all" class="active">ทั้งหมด ${project.failures.length}</button><button type="button" data-match-filter="matched">จับคู่แล้ว ${matched}</button><button type="button" data-match-filter="pending">ต้องตรวจ ${project.failures.length - matched}</button></div></div><div class="match-inspector-list"></div>`;
+    const inspectorList = inspector.querySelector('.match-inspector-list');
+    const renderInspector = filter => {
+      inspectorList.innerHTML = project.failures.filter(failure => filter === 'all' || (filter === 'matched' ? failure.recovery || failure.manual : !(failure.recovery || failure.manual))).map((failure, index) => {
+        const failed = failure.failed || {}, recovery = failure.recovery || failure.candidate;
+        const reason = correlationReason(failure);
+        const field = (label, left, right) => `<div><small>${label}</small><span>${esc(left || '-')}</span><b>${right ? esc(right) : '—'}</b></div>`;
+        return `<article class="match-inspector-row"><div class="match-inspector-status ${reason.tone}"><strong>${esc(reason.label)}</strong><span>${esc(reason.confidence || 'รอตรวจสอบ')}</span></div><div class="match-side match-side-fail"><label>Fail</label><strong>${buildLink(failed)}</strong>${field('Project / Type', failed.project, failed.projectType)}${field('Branch', failed.branch)}${field('Commit', failed.commitId)}${field('เวลา', time(failed.updatedAt))}</div><div class="match-arrow">→</div><div class="match-side match-side-success"><label>${failure.recovery ? 'Success' : 'Candidate'}</label>${recovery ? `<strong>${buildLink(recovery)}</strong>${field('Project / Type', recovery.project, recovery.projectType)}${field('Branch', recovery.branch)}${field('Commit', recovery.commitId)}${field('เวลา', time(recovery.updatedAt))}` : '<p>ยังไม่มีงานที่ยืนยันเป็นคู่</p>'}</div></article>`;
+      }).join('') || '<p class="match-inspector-empty">ไม่พบรายการตามตัวกรอง</p>';
+      inspector.querySelectorAll('[data-match-filter]').forEach(button => button.classList.toggle('active', button.dataset.matchFilter === filter));
+    };
+    renderInspector('all');
+    inspector.addEventListener('click', event => { const button = event.target.closest('[data-match-filter]'); if (button) renderInspector(button.dataset.matchFilter); });
+    guide.after(inspector);
     $('companyProjectDetail').showModal();
   }
   function render() {
