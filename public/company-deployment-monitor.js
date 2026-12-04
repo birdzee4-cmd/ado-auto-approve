@@ -155,6 +155,19 @@ export function initCompanyMonitor() {
       const duplicateCount = Math.max(0, sourceJobs.length - jobs.length);
       return `<section class="company-column company-env-${env.toLowerCase()}"><h2>${env}</h2><div class="deployment-card"><strong>${statusButton('', 'จบทั้งหมด', finished.length)} Build ไม่ซ้ำ</strong><p class="company-status-links">${statusButton('complete', 'สำเร็จ', count('complete'))} · ${statusButton('build fail', 'Build fail', count('build fail'))} · ${statusButton('deploy fail', 'Deploy fail', count('deploy fail'))} · ${statusButton('cancel deploy', 'ยกเลิก', count('cancel deploy'))}</p><small>รายการจาก API: ${sourceJobs.length} · Build ไม่ซ้ำที่แสดง: ${jobs.length} · รวมรายการซ้ำ: ${duplicateCount}<br>${new Set(jobs.map(item => item.project)).size} Project · กดสถานะเพื่อดูรายการ</small></div>${projectSummary(env, jobs)}${selected ? '' : `<h3>กำลังทำ ${running.length}</h3>${running.sort(newestFirst).map(card).join('') || '<p>ไม่มีงานกำลังทำ</p>'}`}<h3 aria-live="polite">${esc(selected ? labels[selected] : 'จบแล้ว')} ${visible.length}</h3>${visible.map(card).join('') || '<p>ไม่พบรายการสถานะนี้</p>'}</section>`;
     }).join('');
+    document.querySelectorAll('.company-project-summary').forEach(summary => {
+      [...summary.querySelectorAll(':scope > article.company-job')].forEach(article => {
+        if (article.parentElement.classList.contains('company-pair-group')) return;
+        const group = document.createElement('div');
+        group.className = `company-pair-group ${article.classList.contains('company-build-failed') ? 'pair-open' : 'pair-resolved'}`;
+        const heading = document.createElement('div');
+        heading.className = 'company-pair-heading';
+        heading.innerHTML = `<strong>${article.classList.contains('company-build-failed') ? 'Fail ที่ต้องติดตาม' : 'คู่ที่ติดตามแล้ว'}</strong><span>กดดูรายละเอียดเพื่อเทียบ Fail กับ Success</span>`;
+        article.before(group); group.append(heading, article);
+        let next = group.nextElementSibling;
+        while (next?.classList.contains('company-tracked-recovery')) { const recovery = next; next = next.nextElementSibling; group.append(recovery); }
+      });
+    });
   }
   async function load() {
     if (pending) return;
