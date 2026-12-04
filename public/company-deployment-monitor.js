@@ -70,7 +70,10 @@ export function initCompanyMonitor() {
     const names = new Set(jobs.map(item => item.project));
     const projects = tracking.projects.filter(item => item.environment === env && names.has(item.name));
     const mode = projectViews.get(env) || 'open';
-    const shown = projects.filter(item => mode === 'all' || (mode === 'open' ? item.openCount > 0 : item.failedCount > 0 && !item.openCount));
+    const shown = projects.filter(item => mode === 'all' || (mode === 'open' ? item.openCount > 0 : item.failedCount > 0 && !item.openCount)).sort((a, b) => {
+      const latestTime = item => Math.max(Date.parse(item.lastFailureAt) || 0, Date.parse(item.latest?.updatedAt) || 0, Date.parse(item.latest?.latestUpdateAt) || 0, Date.parse(item.asOf) || 0);
+      return latestTime(b) - latestTime(a) || String(a.name).localeCompare(String(b.name));
+    });
     const button = (view, label, count) => `<button type="button" class="company-status-link" data-project-view="${view}" data-env="${env}" aria-pressed="${mode === view}">${label} ${count}</button>`;
     return `<div class="company-project-summary"><h3>ติดตามปัญหาภายในวัน</h3><p>${button('open', 'ยังมีปัญหา', projects.filter(item => item.openCount).length)} · ${button('recovered', 'กลับมาสำเร็จ', projects.filter(item => item.failedCount && !item.openCount).length)} · ${button('all', 'ทุก Project', projects.length)}</p><small>จำนวน Project · Fail แยกประเภท/Branch · กดชื่อดูประวัติทั้งวัน</small>${shown.map(project => {
       const latestFailure = project.failures.find(failure => failure.failed && !failure.recovery && !failure.replacement && !failure.manual) || project.failures[0];
