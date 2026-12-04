@@ -166,6 +166,10 @@ export function initCompanyMonitor() {
         article.before(group); group.append(heading, article);
         let next = group.nextElementSibling;
         while (next?.classList.contains('company-tracked-recovery')) { const recovery = next; next = next.nextElementSibling; group.append(recovery); }
+        const hasRelatedSuccess = Boolean(group.querySelector('.company-tracked-recovery'));
+        heading.innerHTML = `<strong>${hasRelatedSuccess ? '⚠️ Fail ที่ต้องติดตาม' : '🚨 Fail ที่ต้องติดตาม'}</strong><span>${hasRelatedSuccess ? 'มี Success ที่สัมพันธ์กันแล้ว · รอตรวจสอบ' : 'ยังไม่มี Success ที่จับคู่ได้'}</span>`;
+        group.classList.toggle('pair-review', hasRelatedSuccess);
+        group.classList.toggle('pair-unmatched', !hasRelatedSuccess);
       });
     });
   }
