@@ -174,6 +174,7 @@ module.exports = async function (context, req) {
 
         let failMessage = '';
         let failedTaskName = '';
+        let diagnosticsUnavailableReason = '';
         try {
             const diagnosticInfo = await diagnosticsService.collectBuildDiagnostics(ado, buildId, { concurrency: 3 });
             if (diagnosticInfo.ok && diagnosticInfo.diagnostics) {
@@ -213,8 +214,11 @@ module.exports = async function (context, req) {
                     failMessage += `* **${escapeMarkdown(sol.title)}**\n${escapeMarkdown(sol.details)}\n\n`;
                 }
                 failMessage += `💡 *หมายเหตุ: Log evidence ถูกปิดบัง credential ก่อนส่งเข้า Teams*\n\n`;
+            } else {
+                diagnosticsUnavailableReason = diagnosticInfo.reason || 'diagnostics_not_available';
             }
         } catch (e) {
+            diagnosticsUnavailableReason = 'diagnostics_exception';
             context.log.warn('webhook diagnostics failed:', e.message);
         }
 
@@ -249,6 +253,18 @@ module.exports = async function (context, req) {
 
         if (failMessage) {
             message += `${failMessage}`;
+        } else {
+            const cfg = ado.getConfig();
+            const logsUrl = cfg && cfg.org && cfg.project && buildId
+                ? `https://dev.azure.com/${encodeURIComponent(cfg.org)}/${encodeURIComponent(cfg.project)}/_build/results?buildId=${encodeURIComponent(String(buildId))}&view=logs`
+                : '';
+            message += `\n### 🔍 วิเคราะห์สาเหตุหลัก\n`;
+            message += `ยังไม่สามารถดึง Build Log เพื่อระบุ code/error ที่มีปัญหาได้ในรอบนี้\n\n`;
+            message += `| Field | Value |\n|---|---|\n`;
+            message += `| Analysis status | \`${escapeMarkdown(diagnosticsUnavailableReason || 'not_available')}\` |\n`;
+            message += `| Failed task | ยังไม่พบ task ที่มี log ให้ตรวจสอบ |\n\n`;
+            if (logsUrl) message += `🔗 **[เปิด Build Logs เพื่อตรวจสอบ code/error](${logsUrl})**\n\n`;
+            message += `💡 *ระบบจะไม่แสดง code เดาเอง หาก Azure DevOps ไม่ส่ง timeline/log ของ task ที่ล้มเหลว*\n\n`;
         }
 
         // --- Send to Teams ---
