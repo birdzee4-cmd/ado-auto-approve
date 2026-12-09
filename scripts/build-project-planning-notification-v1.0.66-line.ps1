@@ -17,6 +17,7 @@ $newDir = Join-Path $work "Microsoft.Flow\flows\$newId"
 Rename-Item $oldDir $newId
 
 function Replace-Text([string]$path, [string]$from, [string]$to) {
+  if ($from -eq $to) { return }
   $text = [IO.File]::ReadAllText($path)
   if (-not $text.Contains($from)) { throw "Missing replacement text in ${path}: ${from}" }
   [IO.File]::WriteAllText($path, $text.Replace($from, $to), (New-Object Text.UTF8Encoding($false)))
@@ -55,7 +56,7 @@ $teamsSentParams = [pscustomobject]@{
   dataset='https://buzzebees.sharepoint.com/sites/ADOAuto-Approve'
   table='98d7804e-468b-482d-9356-ff29d6095dd3'
   id="@first(body('Get_items_for_row')?['value'])?['ID']"
-  'item/TeamsStatus'='Sent'
+  'item/TeamsStatus'=[pscustomobject]@{ Value='Sent' }
   'item/TeamsSentAt'='@utcNow()'
   'item/LastAttemptAt'='@utcNow()'
 }
@@ -77,8 +78,8 @@ $lineCondition = [pscustomobject]@{
   actions=[pscustomobject]@{}
   else=[pscustomobject]@{ actions=[pscustomobject]@{} }
 }
-$lineCondition.actions | Add-Member -MemberType NoteProperty -Name Update_LINE_Sent -Value (Action 'OpenApiConnection' (OpenApiInputs ([pscustomobject]@{ dataset='https://buzzebees.sharepoint.com/sites/ADOAuto-Approve'; table='98d7804e-468b-482d-9356-ff29d6095dd3'; id="@first(body('Get_items_for_row')?['value'])?['ID']"; 'item/LineStatus'='Sent'; 'item/LineSentAt'='@utcNow()'; 'item/LastAttemptAt'='@utcNow()' }) $spHost) ([pscustomobject]@{})) -Force
-$lineCondition.else.actions | Add-Member -MemberType NoteProperty -Name Update_LINE_Failed -Value (Action 'OpenApiConnection' (OpenApiInputs ([pscustomobject]@{ dataset='https://buzzebees.sharepoint.com/sites/ADOAuto-Approve'; table='98d7804e-468b-482d-9356-ff29d6095dd3'; id="@first(body('Get_items_for_row')?['value'])?['ID']"; 'item/LineStatus'='Failed'; 'item/ErrorMessage'="@concat('LINE request failed: HTTP ', string(outputs('HTTP_Send_LINE')?['statusCode']))"; 'item/LastAttemptAt'='@utcNow()' }) $spHost) ([pscustomobject]@{})) -Force
+$lineCondition.actions | Add-Member -MemberType NoteProperty -Name Update_LINE_Sent -Value (Action 'OpenApiConnection' (OpenApiInputs ([pscustomobject]@{ dataset='https://buzzebees.sharepoint.com/sites/ADOAuto-Approve'; table='98d7804e-468b-482d-9356-ff29d6095dd3'; id="@first(body('Get_items_for_row')?['value'])?['ID']"; 'item/LineStatus'=[pscustomobject]@{ Value='Sent' }; 'item/LineSentAt'='@utcNow()'; 'item/LastAttemptAt'='@utcNow()' }) $spHost) ([pscustomobject]@{})) -Force
+$lineCondition.else.actions | Add-Member -MemberType NoteProperty -Name Update_LINE_Failed -Value (Action 'OpenApiConnection' (OpenApiInputs ([pscustomobject]@{ dataset='https://buzzebees.sharepoint.com/sites/ADOAuto-Approve'; table='98d7804e-468b-482d-9356-ff29d6095dd3'; id="@first(body('Get_items_for_row')?['value'])?['ID']"; 'item/LineStatus'=[pscustomobject]@{ Value='Failed' }; 'item/ErrorMessage'="@concat('LINE request failed: HTTP ', string(outputs('HTTP_Send_LINE')?['statusCode']))"; 'item/LastAttemptAt'='@utcNow()' }) $spHost) ([pscustomobject]@{})) -Force
 $actions | Add-Member -MemberType NoteProperty -Name Condition_LINE_Succeeded -Value $lineCondition -Force
 
 $json = $definition | ConvertTo-Json -Depth 100 -Compress
