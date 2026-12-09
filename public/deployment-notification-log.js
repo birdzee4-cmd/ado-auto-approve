@@ -18,12 +18,22 @@ function statusLabel(value) {
   return status === 'sent' ? 'ส่งแล้ว' : status === 'failed' ? 'ส่งไม่สำเร็จ' : status === 'pending' ? 'รอดำเนินการ' : status === 'skipped' ? 'ข้ามการส่ง' : 'ยังไม่ทราบผล';
 }
 
+function updateSourceStatusOptions() {
+  const select = $('sourceStatusFilter');
+  const selected = select.value;
+  const values = [...new Set(items.map(item => String(item.SourceStatus ?? item.sourceStatus ?? '').trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  select.innerHTML = '<option value="">ทุกสถานะ</option>' + values.map(value => `<option value="${esc(value)}">${esc(value)}</option>`).join('');
+  if (values.includes(selected)) select.value = selected;
+}
+
 function render() {
   const project = $('projectFilter').value.trim().toLowerCase();
   const id = $('idFilter').value.trim();
+  const sourceStatus = $('sourceStatusFilter').value;
   const teams = $('teamsFilter').value;
   const line = $('lineFilter').value;
-  const rows = items.filter(item => (!project || String(item.ProjectName || item.projectName || '').toLowerCase().includes(project)) && (!id || String(item.TaskPlanningID ?? item.taskPlanningId ?? '').includes(id)) && (!teams || String(item.TeamsStatus || item.teamsStatus || '') === teams) && (!line || String(item.LineStatus || item.lineStatus || '') === line));
+  const rows = items.filter(item => (!project || String(item.ProjectName || item.projectName || '').toLowerCase().includes(project)) && (!id || String(item.TaskPlanningID ?? item.taskPlanningId ?? '').includes(id)) && (!sourceStatus || String(item.SourceStatus ?? item.sourceStatus ?? '').trim() === sourceStatus) && (!teams || String(item.TeamsStatus || item.teamsStatus || '') === teams) && (!line || String(item.LineStatus || item.lineStatus || '') === line));
   $('statusLine').textContent = connected ? `${rows.length} รายการ · อ่านจาก Notification Log` : 'ยังไม่มีแหล่งข้อมูล Notification Log ที่เชื่อมต่อ';
   $('rows').innerHTML = rows.length ? rows.map(item => `<tr><td>${date(item.Modified || item.modified || item.Created || item.created)}</td><td>${esc(item.ProjectName || item.projectName)}</td><td>${esc(item.TaskPlanningID ?? item.taskPlanningId)}</td><td>${esc(item.SourceStatus ?? item.sourceStatus)}</td><td>${badge(statusLabel(item.TeamsStatus || item.teamsStatus))}</td><td>${date(item.TeamsSentAt || item.teamsSentAt)}</td><td>${badge(statusLabel(item.LineStatus || item.lineStatus))}</td><td>${date(item.LineSentAt || item.lineSentAt)}</td><td>${esc(item.ErrorMessage || item.errorMessage || '—')}</td><td>${esc(item.NotificationKey || item.notificationKey)}</td></tr>`).join('') : `<tr><td colspan="10">${connected ? 'ไม่พบรายการตามตัวกรอง' : 'รอเชื่อมต่อ SharePoint notification log'}</td></tr>`;
 }
@@ -42,6 +52,7 @@ async function load() {
     if (response.status === 404 || response.status === 501 || payload?.code === 'NOT_CONFIGURED') throw new Error('ยังไม่ได้ตั้งค่า API หรือ SharePoint List สำหรับ Notification Log');
     if (!response.ok) throw new Error(payload?.error || `อ่าน Notification Log ไม่สำเร็จ (HTTP ${response.status})`);
     items = Array.isArray(payload.items) ? payload.items : [];
+    updateSourceStatusOptions();
     connected = true;
     $('connectionState').textContent = 'เชื่อมต่อกับ Notification Log แล้ว · แสดงข้อมูลตามสิทธิ์ที่ได้รับ';
   } catch (error) {
@@ -54,7 +65,7 @@ async function load() {
   }
 }
 
-['projectFilter', 'idFilter', 'teamsFilter', 'lineFilter'].forEach(id => $(id).addEventListener(id.includes('Filter') && (id === 'projectFilter' || id === 'idFilter') ? 'input' : 'change', render));
+['projectFilter', 'idFilter', 'sourceStatusFilter', 'teamsFilter', 'lineFilter'].forEach(id => $(id).addEventListener(id === 'projectFilter' || id === 'idFilter' ? 'input' : 'change', render));
 $('refresh').addEventListener('click', load);
 loadUser();
 load();
