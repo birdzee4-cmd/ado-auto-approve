@@ -24,17 +24,19 @@ module.exports = async function (context, req) {
   const payload = req.body || {};
   const projectName = typeof payload.projectName === 'string' ? payload.projectName.trim() : '';
   const taskPlanningId = Number(payload.taskPlanningId);
-  if (!projectName || projectName.length > 300 || !Number.isSafeInteger(taskPlanningId) || taskPlanningId < 1 || Number(payload.status) !== 410) {
+  if (!projectName || projectName.length > 300 || !Number.isSafeInteger(taskPlanningId) || taskPlanningId < 1 || Number(payload.status) !== 210) {
     context.res = { status: 400, headers, body: { ok: false, error: 'Invalid deployment notification payload' } };
     return;
   }
-  if (!process.env.LINE_CHANNEL_ACCESS_TOKEN || !process.env.LINE_TARGET_ID) {
+  const accessToken = process.env.PROJECT_PLANNING_LINE_CHANNEL_ACCESS_TOKEN;
+  const targetId = process.env.PROJECT_PLANNING_LINE_TARGET_ID;
+  if (!accessToken || !targetId) {
     context.res = { status: 503, headers, body: { ok: false, error: 'LINE notification is not configured' } };
     return;
   }
 
   try {
-    const result = await line.sendLinePush(`I'm going to deploy ${projectName}`);
+    const result = await line.sendLinePush(`I'm going to deploy ${projectName}`, { accessToken, targetId });
     if (!result.ok) {
       context.res = { status: 502, headers, body: { ok: false, error: `LINE request failed (HTTP ${result.status})` } };
       return;

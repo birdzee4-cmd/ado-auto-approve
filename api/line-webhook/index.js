@@ -11,7 +11,7 @@ function verifySignature(body, signature, secret) {
 module.exports = async function (context, req) {
   const body = typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(req.body || {});
   const signature = req.headers?.['x-line-signature'] || req.headers?.['X-Line-Signature'];
-  if (!verifySignature(body, signature, process.env.LINE_CHANNEL_SECRET)) {
+  if (!verifySignature(body, signature, process.env.PROJECT_PLANNING_LINE_CHANNEL_SECRET)) {
     context.res = { status: 401, headers: { 'Content-Type': 'application/json' }, body: { ok: false, error: 'Invalid LINE webhook signature' } };
     return;
   }

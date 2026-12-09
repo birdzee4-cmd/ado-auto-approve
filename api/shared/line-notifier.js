@@ -19,10 +19,10 @@ const { URL } = require('url');
  * @param {string} text ข้อความที่ต้องการส่ง (จำกัด 5,000 ตัวอักษร)
  * @returns {Promise<{ok: boolean, status: number, body: string}>}
  */
-function sendLinePush(text) {
+function sendLinePush(text, config = {}) {
   return new Promise((resolve, reject) => {
-    const accessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-    const targetId = process.env.LINE_TARGET_ID;
+    const accessToken = config.accessToken || process.env.LINE_CHANNEL_ACCESS_TOKEN;
+    const targetId = config.targetId || process.env.LINE_TARGET_ID;
 
     if (!accessToken) {
       return reject(new Error('LINE_CHANNEL_ACCESS_TOKEN is not configured in environment variables'));
