@@ -1,0 +1,7 @@
+{
+  "mediabuzz-function-stg": {
+    "pipelineId": "12337",
+    "pipelineName": "mediabuzz-function-cd",
+    "environment": "Staging"
+  }
+}

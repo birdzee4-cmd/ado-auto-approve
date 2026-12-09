@@ -333,6 +333,16 @@ async function listBuilds(options) {
   return adoRequest('GET', path, null, authOptions);
 }
 
+async function findBuildByDefinitionAndSourceVersion(definitionId, sourceVersion, options) {
+  if (!definitionId || !sourceVersion) return null;
+  const result = await listBuilds({ ...(options || {}), definitions: definitionId, top: options && options.top || 100 });
+  if (!result || !result.ok) return null;
+  const wanted = String(sourceVersion).trim().toLowerCase();
+  const builds = result.body && Array.isArray(result.body.value) ? result.body.value : [];
+  return builds.filter(build => String(build.sourceVersion || '').trim().toLowerCase() === wanted)
+    .sort((a, b) => Date.parse(b.queueTime || b.startTime || '') - Date.parse(a.queueTime || a.startTime || ''))[0] || null;
+}
+
 async function listBuildDefinitions(name, options) {
   const { org, project } = getConfig();
   const params = ['api-version=7.0', '$top=1000'];
@@ -919,6 +929,7 @@ module.exports = {
   getBuildChanges,
   getBuildsForBranch,
   listBuilds,
+  findBuildByDefinitionAndSourceVersion,
   listBuildDefinitions,
   getPullRequestsForTargetBranch,
   getPolicyEvaluations,
