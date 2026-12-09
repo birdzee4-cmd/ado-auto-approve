@@ -1,0 +1,32 @@
+const crypto = require('node:crypto');
+
+function verifySignature(body, signature, secret) {
+  if (!secret || !signature || typeof body !== 'string') return false;
+  const expected = crypto.createHmac('sha256', secret).update(body).digest('base64');
+  const expectedBuffer = Buffer.from(expected);
+  const suppliedBuffer = Buffer.from(String(signature));
+  return expectedBuffer.length === suppliedBuffer.length && crypto.timingSafeEqual(expectedBuffer, suppliedBuffer);
+}
+
+module.exports = async function (context, req) {
+  const body = typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(req.body || {});
+  const signature = req.headers?.['x-line-signature'] || req.headers?.['X-Line-Signature'];
+  if (!verifySignature(body, signature, process.env.LINE_CHANNEL_SECRET)) {
+    context.res = { status: 401, headers: { 'Content-Type': 'application/json' }, body: { ok: false, error: 'Invalid LINE webhook signature' } };
+    return;
+  }
+
+  const events = Array.isArray(req.body?.events) ? req.body.events : [];
+  for (const event of events) {
+    const source = event?.source || {};
+    if (source.type === 'group' && source.groupId) {
+      context.log(`LINE groupId received: ${source.groupId}`);
+    } else if (source.type === 'room' && source.roomId) {
+      context.log(`LINE roomId received: ${source.roomId}`);
+    } else if (source.type === 'user' && source.userId) {
+      context.log(`LINE userId received: ${source.userId}`);
+    }
+  }
+
+  context.res = { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: { ok: true } };
+};
