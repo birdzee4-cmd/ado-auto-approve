@@ -9,7 +9,14 @@ function verifySignature(body, signature, secret) {
 }
 
 module.exports = async function (context, req) {
-  const body = typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(req.body || {});
+  // Azure Functions may expose the exact request bytes as either a string or
+  // a Buffer. LINE signs those exact bytes; re-serializing the parsed JSON can
+  // change whitespace/key order and causes valid group events to fail with 401.
+  const body = typeof req.rawBody === 'string'
+    ? req.rawBody
+    : Buffer.isBuffer(req.rawBody)
+      ? req.rawBody.toString('utf8')
+      : JSON.stringify(req.body || {});
   const signature = req.headers?.['x-line-signature'] || req.headers?.['X-Line-Signature'];
   // LINE Developers' Verify button sends a health-check request without a
   // webhook signature/event. Accept that check so the endpoint can be verified;
