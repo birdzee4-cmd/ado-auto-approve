@@ -15,7 +15,10 @@ module.exports = async function (context, req) {
   // webhook signature/event. Accept that check so the endpoint can be verified;
   // real webhook payloads still require a valid signature below.
   const events = Array.isArray(req.body?.events) ? req.body.events : [];
-  if (!signature && events.length === 0) {
+  // LINE's Verify request contains no events. It may include a signature over
+  // an empty/normalized payload that is not available as the original raw
+  // bytes in this hosting runtime, so accept only this event-less check.
+  if (events.length === 0) {
     context.res = { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: { ok: true } };
     return;
   }
