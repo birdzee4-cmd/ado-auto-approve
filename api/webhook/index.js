@@ -175,8 +175,9 @@ module.exports = async function (context, req) {
         let failMessage = '';
         let failedTaskName = '';
         let diagnosticsUnavailableReason = '';
+        let diagnosticsUnavailableStatus = '';
         try {
-            const diagnosticInfo = await diagnosticsService.collectBuildDiagnostics(ado, buildId, { concurrency: 3 });
+            const diagnosticInfo = await diagnosticsService.collectBuildDiagnostics(ado, buildId, { concurrency: 3, project: projectName });
             if (diagnosticInfo.ok && diagnosticInfo.diagnostics) {
                 const diag = diagnosticInfo.diagnostics;
                 failedTaskName = diagnosticInfo.failedTask && diagnosticInfo.failedTask.name || '';
@@ -216,6 +217,7 @@ module.exports = async function (context, req) {
                 failMessage += `💡 *หมายเหตุ: Log evidence ถูกปิดบัง credential ก่อนส่งเข้า Teams*\n\n`;
             } else {
                 diagnosticsUnavailableReason = diagnosticInfo.reason || 'diagnostics_not_available';
+                diagnosticsUnavailableStatus = diagnosticInfo.status || '';
             }
         } catch (e) {
             diagnosticsUnavailableReason = 'diagnostics_exception';
@@ -226,14 +228,11 @@ module.exports = async function (context, req) {
         message += `| Field | Value |\n`;
         message += `|---|---|\n`;
         message += `| **Pipeline** | ${definitionName || '-'} |\n`;
-        message += `| **Project** | ${projectName || '-'} |\n`;
         message += `| **Build ID** | ${buildId || '-'} |\n`;
         message += `| **Build Number** | ${buildNum ? `[${buildNum}](${buildUrl})` : '-'} |\n`;
         message += `| **Repository** | ${repo || '-'} |\n`;
         message += `| **Branch** | \`${branch}\` |\n`;
         message += `| **Result** | ${buildResult || '-'} |\n`;
-        message += `| **Started** | ${startTime || '-'} |\n`;
-        message += `| **Finished** | ${finishTime || '-'} |\n`;
         message += `| **Duration** | ${duration || '-'} |\n`;
         message += `| **Commit** | \`${commit ? commit.substring(0, 12) : '-'}\` |\n`;
         if (prId) {
@@ -261,7 +260,8 @@ module.exports = async function (context, req) {
             message += `\n### 🔍 วิเคราะห์สาเหตุหลัก\n`;
             message += `ยังไม่สามารถดึง Build Log เพื่อระบุ code/error ที่มีปัญหาได้ในรอบนี้\n\n`;
             message += `| Field | Value |\n|---|---|\n`;
-            message += `| Analysis status | \`${escapeMarkdown(diagnosticsUnavailableReason || 'not_available')}\` |\n`;
+            const diagnosticStatus = diagnosticsUnavailableStatus ? `, HTTP ${diagnosticsUnavailableStatus}` : '';
+            message += `| Analysis status | \`${escapeMarkdown(diagnosticsUnavailableReason || 'not_available')}${diagnosticStatus}\` |\n`;
             message += `| Failed task | ยังไม่พบ task ที่มี log ให้ตรวจสอบ |\n\n`;
             if (logsUrl) message += `🔗 **[เปิด Build Logs เพื่อตรวจสอบ code/error](${logsUrl})**\n\n`;
             message += `💡 *ระบบจะไม่แสดง code เดาเอง หาก Azure DevOps ไม่ส่ง timeline/log ของ task ที่ล้มเหลว*\n\n`;

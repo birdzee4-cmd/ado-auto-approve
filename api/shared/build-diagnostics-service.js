@@ -163,7 +163,8 @@ function aggregateTaskResults(taskResults) {
 }
 
 async function collectBuildDiagnostics(ado, buildId, options) {
-  const timelineResult = await ado.getBuildTimeline(buildId);
+  const project = options && options.project || '';
+  const timelineResult = await ado.getBuildTimeline(buildId, { project: project });
   if (!timelineResult.ok) {
     return { ok: false, reason: 'timeline_fetch_failed', status: timelineResult.status };
   }
@@ -178,7 +179,7 @@ async function collectBuildDiagnostics(ado, buildId, options) {
   const taskResults = await mapWithConcurrency(failedTaskRecords, concurrency, async function (task) {
     const taskSummary = summarizeTask(task, { logStatus: 'loading' });
     try {
-      const logResult = await ado.getBuildLog(buildId, task.log.id);
+      const logResult = await ado.getBuildLog(buildId, task.log.id, { project: project });
       if (!logResult.ok) {
         taskSummary.logStatus = 'unavailable';
         taskSummary.logHttpStatus = logResult.status;

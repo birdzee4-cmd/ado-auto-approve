@@ -907,14 +907,16 @@ async function listGitRefs(repositoryId, filterPrefix) {
   return adoRequest('GET', path);
 }
 
-async function getBuildTimeline(buildId) {
-  const { org, project } = getConfig();
+async function getBuildTimeline(buildId, options) {
+  const { org, project: configuredProject } = getConfig();
+  const project = options && options.project || configuredProject;
   const path = `/${encodeURIComponent(org)}/${encodeURIComponent(project)}/_apis/build/builds/${encodeURIComponent(String(buildId))}/timeline?api-version=6.0`;
   return adoRequest('GET', path);
 }
 
-async function getBuildLog(buildId, logId) {
-  const { org, project } = getConfig();
+async function getBuildLog(buildId, logId, options) {
+  const { org, project: configuredProject } = getConfig();
+  const project = options && options.project || configuredProject;
   const path = `/${encodeURIComponent(org)}/${encodeURIComponent(project)}/_apis/build/builds/${encodeURIComponent(String(buildId))}/logs/${encodeURIComponent(String(logId))}?api-version=6.0`;
   return adoRequest('GET', path);
 }

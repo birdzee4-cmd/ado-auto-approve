@@ -128,7 +128,7 @@ async function notifyBuildFailureOnce(context, cfg, build) {
     }
 
     const prInfo = await getBuildPullRequestInfo(context, cfg, build);
-    const diagnosticInfo = await getBuildDiagnosticsForBuild(context, buildId);
+    const diagnosticInfo = await getBuildDiagnosticsForBuild(context, buildId, build.project && build.project.name || '');
     const message = buildTeamsMessage(cfg, build, diagnosticInfo, prInfo);
     // Power Automate's Teams webhook flow currently maps the `message` field.
     // Keep `text` as well for the existing Teams notifier/webhook contract.
@@ -179,7 +179,7 @@ async function buildDryRunResult(context, build) {
   const buildId = build && build.id;
   const eventKey = 'teams:build-failed:' + buildId;
   const diagnosticInfo = buildId
-    ? await getBuildDiagnosticsForBuild(context, buildId)
+    ? await getBuildDiagnosticsForBuild(context, buildId, build.project && build.project.name || '')
     : { ok: false, reason: 'missing_build_id' };
   const prInfo = buildId
     ? await getBuildPullRequestInfo(context, ado.getConfig(), build)
@@ -193,9 +193,9 @@ async function buildDryRunResult(context, build) {
   };
 }
 
-async function getBuildDiagnosticsForBuild(context, buildId) {
+async function getBuildDiagnosticsForBuild(context, buildId, project) {
   try {
-    return await diagnosticsService.collectBuildDiagnostics(ado, buildId, { concurrency: 3 });
+    return await diagnosticsService.collectBuildDiagnostics(ado, buildId, { concurrency: 3, project: project });
   } catch (e) {
     if (context && context.log && context.log.warn) {
       context.log.warn('Build diagnostics enrichment failed for build ' + buildId + ': ' + e.message);
@@ -266,15 +266,12 @@ function buildTeamsMessage(cfg, build, diagnosticInfo, prInfo) {
     '| Field | Value |',
     '|---|---|',
     '| **Pipeline** | ' + safe(pipelineName) + ' |',
-    '| **Project** | ' + safe(projectName) + ' |',
     '| **Environment** | ' + safe(environment) + ' |',
     '| **Build ID** | ' + safe(buildId) + ' |',
     '| **Build Number** | ' + (buildUrl ? '[' + safe(buildNumber || buildId) + '](' + buildUrl + ')' : safe(buildNumber || buildId)) + ' |',
     '| **Repository** | ' + safe(repoName) + ' |',
     '| **Branch** | `' + safe(branch) + '` |',
-    '| **Status** | ' + safe(build.status || 'completed') + ' / ' + safe(build.result || '-') + ' |',
-    '| **Started** | ' + safe(startedDisplay || '-') + ' |',
-    '| **Finished** | ' + safe(finishedDisplay || '-') + ' |'
+    '| **Status** | ' + safe(build.status || 'completed') + ' / ' + safe(build.result || '-') + ' |'
   ];
   if (started && finished) {
     const durationSeconds = Math.max(0, (Date.parse(finished) - Date.parse(started)) / 1000);
