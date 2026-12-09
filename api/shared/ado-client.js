@@ -339,7 +339,12 @@ async function findBuildByDefinitionAndSourceVersion(definitionId, sourceVersion
   if (!result || !result.ok) return null;
   const wanted = String(sourceVersion).trim().toLowerCase();
   const builds = result.body && Array.isArray(result.body.value) ? result.body.value : [];
-  return builds.filter(build => String(build.sourceVersion || '').trim().toLowerCase() === wanted)
+  return builds.filter(build => {
+    const actual = String(build.sourceVersion || '').trim().toLowerCase();
+    // The company monitor commonly stores an 8-character commit prefix,
+    // while Azure DevOps stores the full SHA on YAML runs.
+    return actual === wanted || actual.startsWith(wanted) || wanted.startsWith(actual);
+  })
     .sort((a, b) => Date.parse(b.queueTime || b.startTime || '') - Date.parse(a.queueTime || a.startTime || ''))[0] || null;
 }
 
