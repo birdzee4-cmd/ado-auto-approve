@@ -193,11 +193,12 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
         return !status || operationsStatus(item) === status;
       }));
       setOverviewItems(inventory?.items || sourceItems);
-      // Keep the KPI and queue selector backed by the exact same enriched
-      // incident collection as the table. The separate summary endpoint can
-      // contain stale/read-model rows that are removed by the explorer filter,
-      // which made the KPI disagree with the visible row count.
-      setFollowUpTotal((inventory?.items || sourceItems).filter(isFollowUpItem).length);
+      // Follow up is work-item based: count open RELATED tickets, not incident
+      // rows. A single incident can have multiple related tickets, while a
+      // primary ticket is tracked separately by the incident lifecycle.
+      setFollowUpTotal((inventory?.items || sourceItems).reduce((total, item) => (
+        total + item.workItems.filter(workItem => workItem.role === 'RELATED' && !isClosedWorkItemState(workItem.state)).length
+      ), 0));
       if (allResult.status === 'rejected' || inventoryResult.status === 'rejected') {
         setError('บางข้อมูลอาจอัปเดตไม่ครบ กรุณากด Refresh now เพื่อลองใหม่');
       }
@@ -646,6 +647,10 @@ function isFollowUpItem(item: Incident) {
     && !isActionRequired(item)
     && !isWaitingForAlertRecovery(item)
     && !isReadyToClose(item);
+}
+
+function isClosedWorkItemState(value: string) {
+  return ['CLOSED', 'DONE', 'REMOVED', 'RESOLVED', 'REJECT', 'REJECTED'].includes(String(value || '').trim().toUpperCase());
 }
 
 function timelineForDisplay(events: AuditEvent[], showTechnical: boolean) {
