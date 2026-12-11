@@ -248,7 +248,7 @@ export interface AlertEvent {
 export interface IncidentReport {
   handoffs?: {
     total: number; incidentCount: number; appSupport: number; tier2: number; unknownDates: number;
-    tickets: Array<IncidentWorkItem & { displayId: string; resource: string; alertName: string }>;
+    tickets: Array<IncidentWorkItem & { displayId: string; resource: string; alertName: string; operationalSummary?: Incident['operationalSummary'] }>;
   };
   period: 'today' | 'week' | 'month'; start: string; end: string; generatedAt: string;
   total: number; recovered: number; active: number; unknownDates: number;

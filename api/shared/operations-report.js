@@ -50,7 +50,7 @@ function buildReport(items, query = {}, now = new Date()) {
       const created = dateKey(ticket.createdAt);
       if (!created) { unknownHandoffDates++; continue; }
       if (created < startKey || created >= nextKey) continue;
-      handoffTickets.push({ ...ticket, incidentId: item.incidentId, displayId: item.displayId || item.incidentId, resource: item.resource || '', alertName: item.alertName || '' });
+      handoffTickets.push({ ...ticket, incidentId: item.incidentId, displayId: item.displayId || item.incidentId, resource: item.resource || '', alertName: item.alertName || '', operationalSummary: item.operationalSummary });
     }
   }
   handoffTickets.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || Number(a.workItemId) - Number(b.workItemId));

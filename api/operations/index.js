@@ -73,7 +73,18 @@ module.exports = async function (context, req) {
 
     if (path === 'reports') {
       // Reports require related work items/audit data, so keep the authoritative SharePoint source.
-      const data = require('../shared/operations-report').buildReport(await sharePoint.listReportIncidents(), req.query || {});
+      const incidents = await sharePoint.listReportIncidents();
+      let summaries = [];
+      try { summaries = await sharePoint.listAllAudit(5000); } catch (error) { context.log.warn('Operational summary history unavailable:', error.message); }
+      const latestSummary = new Map();
+      for (const event of summaries) {
+        if (String(event.eventType || '').toUpperCase() !== 'INCIDENT_SUMMARY_UPDATED' || String(event.result || '').toUpperCase() !== 'SUCCEEDED') continue;
+        const key = String(event.incidentId || '').trim().toLowerCase();
+        if (!key || latestSummary.has(key)) continue;
+        try { latestSummary.set(key, JSON.parse(event.detail || '{}')); } catch (_) { /* ignore malformed history */ }
+      }
+      const enrichedIncidents = incidents.map(item => ({ ...item, operationalSummary: latestSummary.get(String(item.incidentId || '').trim().toLowerCase()) }));
+      const data = require('../shared/operations-report').buildReport(enrichedIncidents, req.query || {});
       await enrichHandoffDiscussionSummaries(data);
       return jsonResponse(context, 200, { ok: true, data });
     }

@@ -350,6 +350,11 @@ td small { margin-top: 3px; color: var(--ops-muted); }
 .ops-summary-editor { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .ops-summary-editor label { display: grid; gap: 6px; color: var(--ops-muted); font-size: .72rem; font-weight: 800; text-transform: uppercase; }
 .ops-summary-editor textarea { min-height: 120px; resize: vertical; padding: 10px; border: 1px solid var(--ops-line); border-radius: 7px; background: #fff; color: var(--ops-ink); font: inherit; line-height: 1.45; text-transform: none; }
+.ops-operational-summary-report { margin: 16px 0; }
+.ops-report-summary-list { display: grid; gap: 10px; padding: 16px 20px 20px; }
+.ops-report-summary-list article { padding: 14px; border: 1px solid var(--ops-line); border-radius: 8px; background: #fffdf8; }
+.ops-report-summary-list a, .ops-report-summary-list strong { display: block; margin-bottom: 4px; }
+.ops-report-summary-list p { margin: 6px 0 0; white-space: pre-wrap; line-height: 1.45; }
 @media (max-width: 900px) { .ops-summary-editor { grid-template-columns: 1fr; } }
 .ops-summary-card-neutral strong { color: #57534c; }
 .ops-incident-section { margin-top: 8px; }
