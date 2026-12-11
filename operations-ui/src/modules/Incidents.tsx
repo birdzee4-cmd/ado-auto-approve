@@ -301,9 +301,14 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
     if (!selected || summarySaving) return;
     setSummarySaving(true); setActionError(''); setActionMessage('');
     try {
-      await operationsApi.updateIncidentSummary(selected.incident.incidentId, summaryDraft);
+      const result = await operationsApi.updateIncidentSummary(selected.incident.incidentId, summaryDraft);
+      const savedSummary = result.operationalSummary || summaryDraft;
+      // SharePoint audit writes can be eventually consistent. Keep the saved
+      // response in the drawer instead of immediately reloading a stale row,
+      // which previously made the text appear to disappear after Save.
+      setSummaryDraft(savedSummary);
+      setSelected(current => current ? { ...current, incident: { ...current.incident, operationalSummary: savedSummary } } : current);
       setActionMessage('Operational summary saved.');
-      await openIncident(selected.incident.incidentId, true);
     } catch (err) { setActionError(err instanceof Error ? err.message : 'Unable to save operational summary.'); }
     finally { setSummarySaving(false); }
   };
