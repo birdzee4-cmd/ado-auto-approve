@@ -582,6 +582,7 @@ td small { margin-top: 3px; color: var(--ops-muted); }
 .ops-report-page .ops-report-frequency { order: 1; }
 .ops-report-page .ops-report-reliability { order: 2; }
 .ops-report-page .ops-report-handoffs { order: 3; }
+.ops-report-page .ops-operational-summary-report { order: 4; }
 .ops-report-page .ops-investigation { order: 4; }
 .ops-report-page .ops-page-heading { margin-bottom: 20px; }
 .ops-report-page .ops-date-control span { display: block; margin-bottom: 5px; color: #766f64; font-size: .65rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
