@@ -257,6 +257,10 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
       // Work Item shown by the row even when the enriched workItems array is
       // unavailable because SharePoint is slow or throttled.
       const incident = detail.incident;
+      const cachedSummary = window.localStorage.getItem(`operations-summary:${incident.incidentId}`);
+      if (!incident.operationalSummary && cachedSummary) {
+        try { incident.operationalSummary = JSON.parse(cachedSummary); } catch (_) { /* ignore invalid browser cache */ }
+      }
       if ((!incident.workItems || incident.workItems.length === 0) && incident.workItemId) {
         incident.workItems = [{
           workItemId: incident.workItemId,
@@ -307,6 +311,7 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
       // response in the drawer instead of immediately reloading a stale row,
       // which previously made the text appear to disappear after Save.
       setSummaryDraft(savedSummary);
+      window.localStorage.setItem(`operations-summary:${selected.incident.incidentId}`, JSON.stringify(savedSummary));
       setSelected(current => current ? { ...current, incident: { ...current.incident, operationalSummary: savedSummary } } : current);
       setActionMessage('Operational summary saved.');
     } catch (err) { setActionError(err instanceof Error ? err.message : 'Unable to save operational summary.'); }
