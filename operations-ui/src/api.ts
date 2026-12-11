@@ -111,6 +111,7 @@ export const operationsApi = {
   confirmAlertEvent: (eventId: string, incidentId: string) => request<AlertEvent>(`/api/operations/alert-events/${encodeURIComponent(eventId)}/confirm`, { method: 'POST', body: JSON.stringify({ incidentId }) }),
   rejectAlertEvent: (eventId: string) => request<AlertEvent>(`/api/operations/alert-events/${encodeURIComponent(eventId)}/reject`, { method: 'POST', body: '{}' }),
   incident: (id: string) => request<{ incident: Incident; timeline: AuditEvent[] }>(`/api/operations/incidents/${encodeURIComponent(id)}`),
+  updateIncidentSummary: (id: string, summary: { overall: string; appSupport: string; tier2: string }) => request<{ operationalSummary: Incident['operationalSummary'] }>(`/api/operations/incidents/${encodeURIComponent(id)}/summary`, { method: 'POST', body: JSON.stringify(summary) }),
   mappings: () => request<{ items: ServiceMapping[]; count: number }>('/api/operations/mappings'),
   resolveMapping: (incidentId: string, supportTeam: SupportTeam) => request<{ mapping: ServiceMapping }>(`/api/operations/mappings/resolve?incidentId=${encodeURIComponent(incidentId)}&supportTeam=${encodeURIComponent(supportTeam)}`),
   previewRelatedBatch: (incidentId: string, supportTeams: Array<Exclude<SupportTeam, 'TIER1'>>) => request<{ incidentId: string; results: RelatedTicketPreview[] }>(`/api/operations/incidents/${encodeURIComponent(incidentId)}/work-items/related/preview`, { method: 'POST', body: JSON.stringify({ supportTeams }) }),

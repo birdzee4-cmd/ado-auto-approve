@@ -131,6 +131,11 @@ export interface Incident {
   currentValue?: string;
   thresholdDetail?: string;
   alertSummary?: string;
+  operationalSummary?: {
+    overall: string;
+    appSupport: string;
+    tier2: string;
+  };
   errorDetail?: string;
   source?: string;
   workItems: IncidentWorkItem[];

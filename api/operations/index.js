@@ -249,6 +249,12 @@ module.exports = async function (context, req) {
           operationsClosedAt: closure.timestamp || ''
         };
       }
+      const summaryEvent = audit
+        .filter(event => String(event.eventType || '').toUpperCase() === 'INCIDENT_SUMMARY_UPDATED' && String(event.result || '').toUpperCase() === 'SUCCEEDED')
+        .sort((left, right) => (Date.parse(right.timestamp || '') || 0) - (Date.parse(left.timestamp || '') || 0))[0];
+      if (summaryEvent) {
+        try { incident = { ...incident, operationalSummary: JSON.parse(summaryEvent.detail || '{}') }; } catch (_) { /* keep incident readable */ }
+      }
       return jsonResponse(context, 200, {
         ok: true,
         data: {
@@ -297,6 +303,26 @@ async function handleWrite(context, req, path, principal) {
       error: 'ALERT_EVENTS_READ_ONLY',
       detail: 'Alert Events ingestion is restricted to the authenticated Production Power Automate endpoint.'
     });
+  }
+  const summaryMatch = /^incidents\/([A-Za-z0-9._:-]+)\/summary$/.exec(path);
+  if (summaryMatch) {
+    const incident = await sharePoint.getIncident(summaryMatch[1]);
+    if (!incident) return jsonResponse(context, 404, { ok: false, error: 'INCIDENT_NOT_FOUND' });
+    const summary = {
+      overall: String(body.overall || '').trim().slice(0, 10000),
+      appSupport: String(body.appSupport || '').trim().slice(0, 10000),
+      tier2: String(body.tier2 || '').trim().slice(0, 10000)
+    };
+    await sharePoint.appendAudit({
+      Title: 'INCIDENT_SUMMARY_UPDATED', EventId: crypto.randomUUID(),
+      EventKey: `INCIDENT_SUMMARY_UPDATED:${incident.incidentId}:${Date.now()}`,
+      CorrelationId: crypto.randomUUID(), IncidentId: incident.incidentId,
+      Action: 'INCIDENT_SUMMARY_UPDATED', Result: 'SUCCEEDED',
+      OperationsUserId: principal.userId || '', OperationsUserName: principal.userDetails || '',
+      OperationsUserEmail: auth.getUserEmail(principal) || '', Detail: JSON.stringify(summary),
+      OccurredAt: new Date().toISOString()
+    });
+    return jsonResponse(context, 200, { ok: true, data: { operationalSummary: summary } });
   }
   const legacyResolved = /^legacy-resolved-migration$/.test(path);
   if (legacyResolved) {

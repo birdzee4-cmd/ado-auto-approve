@@ -17,6 +17,8 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
   const [overviewItems, setOverviewItems] = useState<Incident[]>([]);
   const [followUpTotal, setFollowUpTotal] = useState(0);
   const [selected, setSelected] = useState<{ incident: Incident; timeline: AuditEvent[] } | null>(null);
+  const [summaryDraft, setSummaryDraft] = useState({ overall: '', appSupport: '', tier2: '' });
+  const [summarySaving, setSummarySaving] = useState(false);
   const [selectedLoading, setSelectedLoading] = useState(false);
   const [showTechnicalEvents, setShowTechnicalEvents] = useState(false);
   // Open the Incident page on actionable work by default. Explicit status
@@ -273,6 +275,7 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
         };
       }
       setSelected({ ...detail, incident });
+      setSummaryDraft({ overall: incident.operationalSummary?.overall || '', appSupport: incident.operationalSummary?.appSupport || '', tier2: incident.operationalSummary?.tier2 || '' });
       setShowTechnicalEvents(false);
       setEscalationTargets([]);
       if (!preserveFeedback) {
@@ -293,6 +296,16 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
     setSelected(null);
     setSelectedLoading(false);
     window.requestAnimationFrame(() => window.scrollTo({ top: detailReturnScrollTop.current, behavior: 'auto' }));
+  };
+  const saveOperationalSummary = async () => {
+    if (!selected || summarySaving) return;
+    setSummarySaving(true); setActionError(''); setActionMessage('');
+    try {
+      await operationsApi.updateIncidentSummary(selected.incident.incidentId, summaryDraft);
+      setActionMessage('Operational summary saved.');
+      await openIncident(selected.incident.incidentId, true);
+    } catch (err) { setActionError(err instanceof Error ? err.message : 'Unable to save operational summary.'); }
+    finally { setSummarySaving(false); }
   };
   useEffect(() => {
     const incidentId = routeParams.get('id');
@@ -515,6 +528,7 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
       <div className="ops-incident-workspace">
       <section className="ops-incident-section ops-workspace-information"><div className="ops-section-title"><div><small>INCIDENT INFORMATION</small><h3>Incident information</h3></div></div><dl className="ops-detail-grid"><dt>First seen</dt><dd>{formatIncidentDate(selected.incident.firstSeen)}</dd><dt>Resolved at</dt><dd>{formatIncidentDate(selected.incident.resolvedAt)}</dd><dt>Duration</dt><dd>{formatDuration(selected.incident.durationMinutes)}</dd><dt>Alert email received</dt><dd>{formatDate(selected.incident.receivedAt)}</dd><dt>Occurrences</dt><dd>{selected.incident.occurrenceCount ?? '-'}</dd><dt>Current owner</dt><dd>{selected.incident.assignedTo || 'Unassigned'}</dd></dl></section>
       {alertDetails.length > 0 && <section className="ops-alert-details ops-workspace-alert"><details open><summary>Monitoring alert details</summary><dl className="ops-detail-grid">{alertDetails.map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}</dl></details></section>}
+      <section className="ops-action-panel ops-operational-summary"><div className="ops-section-title"><div><small>OPERATIONAL SUMMARY</small><h3>Discussion summary</h3></div><span className="ops-muted">Summarize App Support and IT Tier2 findings</span></div><div className="ops-summary-editor"><label>Overall summary<textarea value={summaryDraft.overall} onChange={event => setSummaryDraft(value => ({ ...value, overall: event.target.value }))} placeholder="Summarize the incident, impact and current status…" maxLength={10000} /></label><label>App Support summary<textarea value={summaryDraft.appSupport} onChange={event => setSummaryDraft(value => ({ ...value, appSupport: event.target.value }))} placeholder="Summarize App Support discussion, findings and resolution…" maxLength={10000} /></label><label>IT Tier2 summary<textarea value={summaryDraft.tier2} onChange={event => setSummaryDraft(value => ({ ...value, tier2: event.target.value }))} placeholder="Summarize IT Tier2 discussion, findings and next action…" maxLength={10000} /></label></div><button className="ops-button" type="button" disabled={summarySaving} onClick={() => void saveOperationalSummary()}>{summarySaving ? 'Saving…' : 'Save summary'}</button></section>
       <details className="ops-technical-details ops-workspace-technical"><summary>Technical details</summary><dl className="ops-detail-grid"><dt>Technical incident ID</dt><dd><code className="ops-technical-id">{selected.incident.incidentId || '-'}</code></dd><dt>SharePoint ID</dt><dd>{selected.incident.sharePointId ?? '-'}</dd><dt>Source message ID</dt><dd><code>{selected.incident.lastSourceMessageId || '-'}</code></dd><dt>Flow run ID</dt><dd><code>{selected.incident.flowRunId || '-'}</code></dd><dt>Last updated</dt><dd>{formatDate(selected.incident.lastSyncedAt)}</dd></dl></details>
       {selected.incident.errorDetail && <div className="ops-error"><strong>Power Automate error</strong><span>{selected.incident.errorDetail}</span></div>}
       <section className="ops-work-items ops-workspace-work-items"><div className="ops-section-title"><div><small>AZURE DEVOPS</small><h3>Azure DevOps work items</h3></div><strong>{selected.incident.workItemSummary.closed}/{selected.incident.workItemSummary.total} closed</strong></div>
