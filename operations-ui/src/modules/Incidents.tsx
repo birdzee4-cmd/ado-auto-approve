@@ -180,9 +180,8 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
       // request also prevents search from doubling SharePoint traffic.
       const range = periodScope === 'current-month' ? incidentMonthRange() : {};
       const allPromise = operationsApi.incidents('', search, { limit: resultLimit, ...range });
-      const followUpSummaryPromise = operationsApi.incidents('', '', { summary: 'follow-up' });
       const inventoryPromise = allPromise;
-      const [allResult, inventoryResult, followUpResult] = await Promise.allSettled([allPromise, inventoryPromise, followUpSummaryPromise]);
+      const [allResult, inventoryResult] = await Promise.allSettled([allPromise, inventoryPromise]);
       const all = allResult.status === 'fulfilled' ? allResult.value : null;
       const inventory = inventoryResult.status === 'fulfilled' ? inventoryResult.value : all;
       if (!all && !inventory) throw (allResult.status === 'rejected' ? allResult.reason : inventoryResult.status === 'rejected' ? inventoryResult.reason : new Error('Unable to read Operations Hub incidents'));
@@ -194,8 +193,12 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
         return !status || operationsStatus(item) === status;
       }));
       setOverviewItems(inventory?.items || sourceItems);
-      if (followUpResult.status === 'fulfilled') setFollowUpTotal(followUpResult.value.count || 0);
-      if (allResult.status === 'rejected' || inventoryResult.status === 'rejected' || followUpResult.status === 'rejected') {
+      // Keep the KPI and queue selector backed by the exact same enriched
+      // incident collection as the table. The separate summary endpoint can
+      // contain stale/read-model rows that are removed by the explorer filter,
+      // which made the KPI disagree with the visible row count.
+      setFollowUpTotal((inventory?.items || sourceItems).filter(isFollowUpItem).length);
+      if (allResult.status === 'rejected' || inventoryResult.status === 'rejected') {
         setError('บางข้อมูลอาจอัปเดตไม่ครบ กรุณากด Refresh now เพื่อลองใหม่');
       }
       if (!preservePage) setPage(1);
