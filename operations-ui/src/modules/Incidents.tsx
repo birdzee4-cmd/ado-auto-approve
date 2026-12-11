@@ -182,8 +182,9 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
       // request also prevents search from doubling SharePoint traffic.
       const range = periodScope === 'current-month' ? incidentMonthRange() : {};
       const allPromise = operationsApi.incidents('', search, { limit: resultLimit, ...range });
+      const followUpSummaryPromise = operationsApi.incidents('', '', { summary: 'follow-up' });
       const inventoryPromise = allPromise;
-      const [allResult, inventoryResult] = await Promise.allSettled([allPromise, inventoryPromise]);
+      const [allResult, inventoryResult, followUpResult] = await Promise.allSettled([allPromise, inventoryPromise, followUpSummaryPromise]);
       const all = allResult.status === 'fulfilled' ? allResult.value : null;
       const inventory = inventoryResult.status === 'fulfilled' ? inventoryResult.value : all;
       if (!all && !inventory) throw (allResult.status === 'rejected' ? allResult.reason : inventoryResult.status === 'rejected' ? inventoryResult.reason : new Error('Unable to read Operations Hub incidents'));
@@ -195,13 +196,10 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
         return !status || operationsStatus(item) === status;
       }));
       setOverviewItems(inventory?.items || sourceItems);
-      // Follow up is work-item based: count open RELATED tickets, not incident
-      // rows. A single incident can have multiple related tickets, while a
-      // primary ticket is tracked separately by the incident lifecycle.
-      setFollowUpTotal((inventory?.items || sourceItems).reduce((total, item) => (
-        total + item.workItems.filter(workItem => workItem.role === 'RELATED' && !isClosedWorkItemState(workItem.state)).length
-      ), 0));
-      if (allResult.status === 'rejected' || inventoryResult.status === 'rejected') {
+      // Follow up is a global KPI: count open RELATED tickets across all
+      // months, independently of the current All-incidents period filter.
+      if (followUpResult.status === 'fulfilled') setFollowUpTotal(followUpResult.value.count || 0);
+      if (allResult.status === 'rejected' || inventoryResult.status === 'rejected' || followUpResult.status === 'rejected') {
         setError('บางข้อมูลอาจอัปเดตไม่ครบ กรุณากด Refresh now เพื่อลองใหม่');
       }
       if (!preservePage) setPage(1);

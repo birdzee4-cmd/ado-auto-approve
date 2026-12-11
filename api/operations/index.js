@@ -161,7 +161,9 @@ module.exports = async function (context, req) {
           : await sharePoint.listIncidentRows(requestedLimit);
         try { incidents = await sharePoint.attachConfiguredWorkItems(incidents, Infinity); }
         catch (error) { context.log.warn('Operations follow-up summary enrichment unavailable:', error.message); }
-        return jsonResponse(context, 200, { ok: true, data: { count: incidents.filter(isFollowUpItem).length, source: 'all-time-follow-up-summary' } });
+        const count = incidents.reduce((total, incident) => total + (incident.workItems || [])
+          .filter(workItem => workItem.role === 'RELATED' && !isClosedWorkItemState(workItem.state)).length, 0);
+        return jsonResponse(context, 200, { ok: true, data: { count, source: 'all-time-open-related-follow-up-summary' } });
       }
       if (query.cursor || query.pageSize) {
         const page = await sharePoint.listIncidentPage(query.pageSize, query.cursor);
