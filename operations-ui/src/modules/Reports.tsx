@@ -57,7 +57,17 @@ export function Reports() {
   useEffect(() => {
     let cancelled = false;
     setData(null); setResourcePage(1); setError(''); setHandoffPage(1); setHandoffStatus(''); setResource(''); setDay(''); setPage(1);
-    operationsApi.report(period, date).then(result => { if (!cancelled) setData(result); }).catch(err => { if (!cancelled) setError(err.message); });
+    operationsApi.report(period, date).then(result => {
+      if (cancelled) return;
+      const incidents = result.incidents.map(item => {
+        if (item.operationalSummary) return item;
+        try {
+          const cached = window.localStorage.getItem(`operations-summary:${item.incidentId}`);
+          return cached ? { ...item, operationalSummary: JSON.parse(cached) } : item;
+        } catch (_) { return item; }
+      });
+      setData({ ...result, incidents });
+    }).catch(err => { if (!cancelled) setError(err.message); });
     return () => { cancelled = true; };
   }, [period, date, refresh]);
   useEffect(() => {
@@ -67,6 +77,13 @@ export function Reports() {
     return () => window.clearInterval(timer);
   }, [period]);
   const resourceKey = (item: IncidentReport['incidents'][number]) => JSON.stringify([item.subscription || '', item.resourceGroup || '', item.resource?.trim() || 'Unknown resource'].map(value => value.trim().toLowerCase()));
+  const incidentsWithSummaries = data?.incidents.map(item => {
+    if (item.operationalSummary) return item;
+    try {
+      const cached = window.localStorage.getItem(`operations-summary:${item.incidentId}`);
+      return cached ? { ...item, operationalSummary: JSON.parse(cached) } : item;
+    } catch (_) { return item; }
+  }) || [];
   const resourceIncidents = data?.incidents.filter(item => !resource || resourceKey(item) === resource) || [];
   const started = (item: IncidentReport['incidents'][number]) => item.firstSeen || item.receivedAt || item.createdAt;
   const dateKey = (value?: string) => formatBangkokDateKey(value);
