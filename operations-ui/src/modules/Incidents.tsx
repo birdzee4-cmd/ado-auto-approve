@@ -25,8 +25,8 @@ export function Incidents({ isAdmin = false }: { isAdmin?: boolean }) {
   // links still apply their requested filter.
   const [status, setStatus] = useState(routeParams.get('status') === 'ACTIVE' ? 'FOLLOW_UP' : routeParams.get('status') || 'FOLLOW_UP');
   const [search, setSearch] = useState(routeParams.get('search') || '');
-  const [periodScope, setPeriodScope] = useState('current-month');
-  const [resultLimit, setResultLimit] = useState('1000');
+  const [periodScope, setPeriodScope] = useState(routeParams.get('status') === 'FOLLOW_UP' || routeParams.get('status') === 'ACTIVE' || !routeParams.get('status') ? 'all' : 'current-month');
+  const [resultLimit, setResultLimit] = useState(routeParams.get('status') === 'FOLLOW_UP' || routeParams.get('status') === 'ACTIVE' || !routeParams.get('status') ? 'all' : '1000');
   const [alertStatus, setAlertStatus] = useState('');
   const [adoState, setAdoState] = useState('');
   const [lifecycle, setLifecycle] = useState('');
