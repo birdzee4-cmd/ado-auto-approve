@@ -3,11 +3,12 @@ const line = require('../shared/line-notifier');
 
 function hasValidToken(req, expected) {
   const authorization = req.headers?.authorization || req.headers?.Authorization || '';
-  const match = /^Bearer\s+(.+)$/i.exec(authorization);
-  const supplied = match?.[1] || '';
-  return typeof expected === 'string' && expected.length >= 32 &&
-    Buffer.byteLength(expected) === Buffer.byteLength(supplied) &&
-    timingSafeEqual(Buffer.from(expected), Buffer.from(supplied));
+  const match = /^Bearer\s+(.+?)\s*$/i.exec(authorization.trim());
+  const supplied = match?.[1]?.trim() || '';
+  const configured = typeof expected === 'string' ? expected.trim() : '';
+  return configured.length >= 32 &&
+    Buffer.byteLength(configured) === Buffer.byteLength(supplied) &&
+    timingSafeEqual(Buffer.from(configured), Buffer.from(supplied));
 }
 
 module.exports = async function (context, req) {
@@ -17,6 +18,12 @@ module.exports = async function (context, req) {
   };
   const expected = process.env.PROJECT_PLANNING_NOTIFICATION_FLOW_TOKEN;
   if (!hasValidToken(req, expected)) {
+    const authorization = req.headers?.authorization || req.headers?.Authorization || '';
+    context.log.warn('Project Planning LINE authorization rejected', {
+      expectedTokenConfigured: typeof expected === 'string' && expected.trim().length >= 32,
+      authorizationHeaderPresent: Boolean(authorization),
+      bearerSchemePresent: /^Bearer\s+\S/i.test(authorization.trim())
+    });
     context.res = { status: 401, headers, body: { ok: false, error: 'Unauthorized' } };
     return;
   }
