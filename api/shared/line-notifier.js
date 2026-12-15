@@ -63,6 +63,7 @@ function sendLinePush(text, config = {}) {
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${accessToken}`,
+        ...(config.retryKey ? { 'X-Line-Retry-Key': config.retryKey } : {}),
         'Content-Length': Buffer.byteLength(data)
       },
       timeout: 10000 // 10 วินาที timeout
