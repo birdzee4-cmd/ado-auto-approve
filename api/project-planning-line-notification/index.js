@@ -2,9 +2,12 @@ const { timingSafeEqual } = require('node:crypto');
 const line = require('../shared/line-notifier');
 
 function hasValidToken(req, expected) {
+  // Azure Static Web Apps may replace the Authorization header before the
+  // request reaches a managed Functions API. Prefer a dedicated custom header.
+  const customHeader = req.headers?.['x-project-planning-token'] || req.headers?.['X-Project-Planning-Token'] || '';
   const authorization = req.headers?.authorization || req.headers?.Authorization || '';
   const match = /^Bearer\s+(.+?)\s*$/i.exec(authorization.trim());
-  const supplied = match?.[1]?.trim() || '';
+  const supplied = (typeof customHeader === 'string' && customHeader.trim()) || match?.[1]?.trim() || '';
   const configured = typeof expected === 'string' ? expected.trim() : '';
   return configured.length >= 32 &&
     Buffer.byteLength(configured) === Buffer.byteLength(supplied) &&
@@ -18,11 +21,11 @@ module.exports = async function (context, req) {
   };
   const expected = process.env.PROJECT_PLANNING_NOTIFICATION_FLOW_TOKEN;
   if (!hasValidToken(req, expected)) {
-    const authorization = req.headers?.authorization || req.headers?.Authorization || '';
+    const customHeader = req.headers?.['x-project-planning-token'] || req.headers?.['X-Project-Planning-Token'] || '';
     context.log.warn('Project Planning LINE authorization rejected', {
       expectedTokenConfigured: typeof expected === 'string' && expected.trim().length >= 32,
-      authorizationHeaderPresent: Boolean(authorization),
-      bearerSchemePresent: /^Bearer\s+\S/i.test(authorization.trim())
+      customTokenHeaderPresent: Boolean(customHeader),
+      authorizationHeaderPresent: Boolean(req.headers?.authorization || req.headers?.Authorization)
     });
     context.res = { status: 401, headers, body: { ok: false, error: 'Unauthorized' } };
     return;
