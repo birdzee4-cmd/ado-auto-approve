@@ -1,0 +1,84 @@
+const { createHash, timingSafeEqual } = require('node:crypto');
+const line = require('../shared/line-notifier');
+
+function authorized(req, expected) {
+  const custom = req.headers?.['x-project-planning-token'] || '';
+  const auth = req.headers?.authorization || '';
+  const bearer = /^Bearer\s+(.+?)\s*$/i.exec(auth.trim())?.[1] || '';
+  const supplied = (typeof custom === 'string' && custom.trim()) || bearer.trim();
+  const token = typeof expected === 'string' ? expected.trim() : '';
+  return token.length >= 32 && Buffer.byteLength(token) === Buffer.byteLength(supplied) && timingSafeEqual(Buffer.from(token), Buffer.from(supplied));
+}
+
+module.exports = async function (context, req) {
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+  const reply = (status, body) => { context.res = { status, headers, body }; };
+  if (!authorized(req, process.env.PROJECT_PLANNING_NOTIFICATION_FLOW_TOKEN)) {
+    reply(401, { ok: false, error: 'Unauthorized' });
+    return;
+  }
+  let body = req.body || {};
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+  const date = typeof body.summaryDate === 'string' ? body.summaryDate : '';
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
+  if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date ||
+      !Array.isArray(body.projectNames) || body.projectNames.length > 10000) {
+    reply(400, { ok: false, error: 'Invalid summary payload' });
+    return;
+  }
+  const projects = [];
+  const seen = new Set();
+  for (const raw of body.projectNames) {
+    if (typeof raw !== 'string') continue;
+    const name = raw.trim();
+    const key = name.toLocaleLowerCase('en-US');
+    if (!name || name.length > 300 || seen.has(key)) continue;
+    seen.add(key);
+    projects.push(name);
+  }
+  if (!projects.length) {
+    reply(200, { ok: true, skipped: true, reason: 'No projects', summaryDate: date, sentParts: 0 });
+    return;
+  }
+  const accessToken = process.env.PROJECT_PLANNING_LINE_CHANNEL_ACCESS_TOKEN;
+  const targetId = process.env.PROJECT_PLANNING_LINE_TARGET_ID;
+  if (!accessToken || !targetId) {
+    reply(503, { ok: false, error: 'LINE notification is not configured' });
+    return;
+  }
+  const header = `Deploy สำเร็จ 400 → 210 | ${date}`;
+  const chunks = [];
+  let current = header;
+  for (const name of projects) {
+    const entry = `\n• ${name}`;
+    if (current.length + entry.length > 4800 && current !== header) {
+      chunks.push(current);
+      current = `${header} (ต่อ)`;
+    }
+    if (current.length + entry.length > 4900) {
+      reply(400, { ok: false, error: 'A project name exceeds LINE text limits' });
+      return;
+    }
+    current += entry;
+  }
+  if (current.trim()) chunks.push(current);
+  const rootKey = typeof body.retryKey === 'string' && body.retryKey.trim() ? body.retryKey.trim() : `project-planning-daily-${date}`;
+  if (rootKey.length > 200) { reply(400, { ok: false, error: 'Invalid retry key' }); return; }
+  for (let i = 0; i < chunks.length; i++) {
+    const retryKey = createHash('sha256').update(`${rootKey}:${i + 1}`).digest('hex').slice(0, 32);
+    try {
+      const result = await line.sendLinePush(chunks[i], { accessToken, targetId, retryKey });
+      if (!result.ok && result.status !== 409) {
+        context.log.error('Project Planning daily LINE summary batch failed', { batch: i + 1, status: result.status });
+        reply(502, { ok: false, summaryDate: date, sentParts: i, totalParts: chunks.length, failedPart: i + 1, error: `LINE request failed (HTTP ${result.status})` });
+        return;
+      }
+    } catch (error) {
+      context.log.error('Project Planning daily LINE summary batch failed', { batch: i + 1, message: error.message });
+      reply(502, { ok: false, summaryDate: date, sentParts: i, totalParts: chunks.length, failedPart: i + 1, error: 'LINE notification failed' });
+      return;
+    }
+  }
+  reply(200, { ok: true, summaryDate: date, projectCount: projects.length, sentParts: chunks.length });
+};
+
