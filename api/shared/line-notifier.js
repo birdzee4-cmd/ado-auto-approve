@@ -95,4 +95,3 @@ function sendLinePush(text, config = {}) {
 module.exports = {
   sendLinePush
 };
-
