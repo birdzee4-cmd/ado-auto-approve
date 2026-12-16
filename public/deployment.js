@@ -2,7 +2,7 @@ import { escapeHtml, setText } from './core.js';
 import { renderCommit } from './deployment-commit.js?v=20261105-1';
 import { historyDates, appendBangkokDates } from './deployment-dates.js';
 import { initTracking } from './pr-build-tracking.js?v=20261105-8';
-import { initCompanyMonitor } from './company-deployment-monitor.js?v=matching-inspector-20261204-1';
+import { initCompanyMonitor } from './company-deployment-monitor.js?v=monitor-export-20261216-1';
 const $ = id => document.getElementById(id);
 let eventItems = [];
 let currentPage = 1;
