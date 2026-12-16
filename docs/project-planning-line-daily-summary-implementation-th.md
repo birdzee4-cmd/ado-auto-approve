@@ -11,7 +11,7 @@
 
 1. Publish the repository's Static Web App API change so `/api/project-planning-line-daily-summary` is available. Keep the existing environment variables `PROJECT_PLANNING_NOTIFICATION_FLOW_TOKEN`, `PROJECT_PLANNING_LINE_CHANNEL_ACCESS_TOKEN`, and `PROJECT_PLANNING_LINE_TARGET_ID` configured.
 2. Import the v1.0.82 deployment notification package and map SQL, SharePoint, and Teams connections to the same connections used by the current flow. Preserve the LINE endpoint/token/header values; confirm `lineNotificationEnabled` is `false` and the LINE action is under `Condition_LINE_Enabled`.
-3. Import the separate daily summary v1.0.14 package as a new flow and select the existing SharePoint connection for `it-support@buzzebees.com`. Set the `X-Project-Planning-Token` placeholder to the exact raw value of `PROJECT_PLANNING_NOTIFICATION_FLOW_TOKEN` (no `Bearer` prefix).
+3. Import the separate daily summary v1.0.14 package as a new flow and select the existing SharePoint connection for `it-support@buzzebees.com`. Set the `X-Project-Planning-Token` placeholder to the exact raw value of `PROJECT_PLANNING_NOTIFICATION_FLOW_TOKEN` (no `Bearer` prefix). After confirming v1.0.14 is enabled, turn off the previous daily summary flow to avoid duplicate reports.
 4. Confirm the recurrence says 23:00 Thailand time. Keep concurrency at 1.
 5. Inspect the first run history. A day with no qualifying project names should finish without calling the API or sending a LINE message. If LINE rejects a request, read `lineMessage`/`lineDetails` from the HTTP action output and use the same tracking time to correlate the Azure function log. Do not repeatedly resubmit a 4xx validation failure; it will not succeed until the target or message issue is corrected.
 
