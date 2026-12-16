@@ -46,12 +46,17 @@ module.exports = async function (context, req) {
   const projects = [];
   const seen = new Set();
   for (const raw of body.projectNames) {
-    if (typeof raw !== 'string') continue;
-    const name = raw.trim();
+    const nameValue = typeof raw === 'string' ? raw : raw && typeof raw === 'object' ? raw.projectName : '';
+    if (typeof nameValue !== 'string') continue;
+    const name = nameValue.trim();
     const key = name.toLocaleLowerCase('en-US');
     if (!name || name.length > 300 || seen.has(key)) continue;
     seen.add(key);
-    projects.push(name);
+    const changedAt = raw && typeof raw === 'object' && typeof raw.changedAt === 'string' ? new Date(raw.changedAt) : null;
+    const completedAt = changedAt && !Number.isNaN(changedAt.getTime())
+      ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(changedAt)
+      : '';
+    projects.push({ name, completedAt });
   }
   if (!projects.length) {
     reply(200, { ok: true, skipped: true, reason: 'No projects', summaryDate: date, sentParts: 0 });
@@ -63,11 +68,11 @@ module.exports = async function (context, req) {
     reply(503, { ok: false, error: 'LINE notification is not configured' });
     return;
   }
-  const header = `Deploy สำเร็จ 400 → 210 | ${date}`;
+  const header = `Deployment Complete | ${date}`
   const chunks = [];
   let current = header;
-  for (const name of projects) {
-    const entry = `\n• ${name}`;
+  for (const project of projects) {
+    const entry = `\n• ${project.name}${project.completedAt ? ` | ${project.completedAt}` : ''}`;
     if (current.length + entry.length > 4800 && current !== header) {
       chunks.push(current);
       current = `${header} (ต่อ)`;
