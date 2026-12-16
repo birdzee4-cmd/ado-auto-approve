@@ -68,7 +68,7 @@ module.exports = async function (context, req) {
     reply(503, { ok: false, error: 'LINE notification is not configured' });
     return;
   }
-  const header = `Deployment Complete | ${date}`
+  const header = `Deployment Complete | ${date}`;
   const chunks = [];
   let current = header;
   for (const project of projects) {
