@@ -3,6 +3,7 @@ const STG_CI_CD_MAP = require('../shared/stg-ci-cd-map.json');
 const {
   findMergePipelineRule,
   findStagingPipelineMappingByCi,
+  findStagingMappingsByBranchComponent,
   findPossibleStagingPipelineMapping,
   buildCandidateTokens,
   getPartnerCountry,
@@ -126,7 +127,10 @@ function pickRelevantBuild(pr, builds, rule) {
   const openedAt = Date.parse(pr && pr.creationDate);
   const closedAt = Date.parse(pr && (pr.closedDate || pr.completionDate));
   const upperBound = Number.isFinite(closedAt) ? closedAt + 60 * 60 * 1000 : Date.now() + 60 * 60 * 1000;
-  const expectedCiName = rule && rule.ci && rule.ci.name;
+  const expectedCiNames = rule && rule.ci
+    ? [...new Set([rule.ci.name, ...(Array.isArray(rule.ci.names) ? rule.ci.names : [])]
+      .filter(Boolean).map(normalizeName))]
+    : [];
   const expectedCommit = commitFromBranch(pr && pr.targetRefName);
 
   const relevant = values
@@ -138,8 +142,11 @@ function pickRelevantBuild(pr, builds, rule) {
     })
     .sort((a, b) => getBuildDate(b) - getBuildDate(a));
 
+  const hasTimeBounds = Number.isFinite(openedAt) || Number.isFinite(closedAt);
   const candidates = relevant.length
     ? relevant
+    : hasTimeBounds
+    ? []
     : values
       .filter(build => Number.isFinite(getBuildDate(build)))
       .sort((a, b) => getBuildDate(b) - getBuildDate(a));
@@ -149,16 +156,17 @@ function pickRelevantBuild(pr, builds, rule) {
   if (expectedCommit) {
     const exactCommit = candidates.find(build =>
       String(build && build.sourceVersion || '').toLowerCase().startsWith(expectedCommit) &&
-      (!expectedCiName || normalizeName(build && build.definition && build.definition.name) === normalizeName(expectedCiName))
+      (!expectedCiNames.length || expectedCiNames.includes(normalizeName(build && build.definition && build.definition.name)))
     );
     if (exactCommit) return exactCommit;
   }
 
-  if (expectedCiName) {
+  if (expectedCiNames.length) {
     const exact = candidates.find(build =>
-      normalizeName(build && build.definition && build.definition.name) === normalizeName(expectedCiName)
+      expectedCiNames.includes(normalizeName(build && build.definition && build.definition.name))
     );
     if (exact) return exact;
+    return null;
   }
 
   return candidates[0];
@@ -175,7 +183,18 @@ function adoErrorDto(result) {
 
 async function getDetectedBuild(repositoryId, branchName, pr, rule, authOptions) {
   if (!repositoryId || !branchName) return { branch: '', build: null, count: 0 };
-  const result = await ado.getBuildsForBranch(repositoryId, branchName, 20, authOptions);
+  const ci = rule && rule.ci || {};
+  const definitionIds = [...new Set([ci.id, ...(Array.isArray(ci.ids) ? ci.ids : [])]
+    .filter(Boolean).map(String))];
+  const result = definitionIds.length
+    ? await ado.listBuilds({
+      repositoryId,
+      branchName,
+      definitions: definitionIds.join(','),
+      top: 20,
+      accessToken: authOptions && authOptions.accessToken
+    })
+    : await ado.getBuildsForBranch(repositoryId, branchName, 20, authOptions);
   if (!result.ok) return { branch: branchName, build: null, count: 0, error: adoErrorDto(result) };
   const builds = Array.isArray(result.body && result.body.value) ? result.body.value : [];
   return {
@@ -214,10 +233,13 @@ async function getDetectedBuildFromPrStatus(repositoryId, pr, expectedCiName, au
       builds.push(buildResult.body);
     }
   }
-  const exact = expectedCiName && builds.find(build =>
-    normalizeName(build && build.definition && build.definition.name) === normalizeName(expectedCiName)
+  const expectedCiNames = (Array.isArray(expectedCiName) ? expectedCiName : [expectedCiName])
+    .filter(Boolean)
+    .map(normalizeName);
+  const exact = expectedCiNames.length && builds.find(build =>
+    expectedCiNames.includes(normalizeName(build && build.definition && build.definition.name))
   );
-  return { build: exact || builds[0] || null, buildIds };
+  return { build: exact || (!expectedCiNames.length ? builds[0] : null) || null, buildIds };
 }
 
 function buildToDto(build, branchName) {
@@ -439,13 +461,30 @@ module.exports = async function (context, req) {
     const repositoryId = pr.repository && pr.repository.id;
     const rule = findMergePipelineRule(pr);
     const partnerCountry = getPartnerCountry(pr);
-    const branchCandidate = !rule ? findPossibleStagingPipelineMapping(pr) : null;
+    const componentCandidates = !rule ? findStagingMappingsByBranchComponent(pr) : [];
+    const componentMapping = componentCandidates.length === 1 ? componentCandidates[0] : null;
+    const branchCandidate = !rule
+      ? componentMapping || (componentCandidates.length > 1 ? null : findPossibleStagingPipelineMapping(pr))
+      : null;
 
     // Once a component candidate is known, prefer an exact build from the
     // target branch that belongs to that CI. Without this constraint the
     // latest build on a merge branch can belong to a different Web/API
     // pipeline and contaminate the evidence shown to the user.
-    const buildExpectation = rule || (branchCandidate ? { ci: { name: branchCandidate.ciName } } : null);
+    const ruleCiMapping = rule && rule.ci && rule.ci.name
+      ? findStagingPipelineMappingByCi(rule.ci.name, pr)
+      : null;
+    const buildExpectation = rule ? {
+      ...rule,
+      ci: { ...rule.ci, id: rule.ci && rule.ci.id || ruleCiMapping && ruleCiMapping.ciId || '' }
+    } : (branchCandidate
+      ? { ci: { name: branchCandidate.ciName, id: branchCandidate.ciId } }
+      : componentCandidates.length > 1
+      ? { ci: {
+        names: [...new Set(componentCandidates.map(item => item.ciName).filter(Boolean))],
+        ids: [...new Set(componentCandidates.map(item => item.ciId).filter(Boolean))]
+      } }
+      : null);
     let detectedTarget = await getDetectedBuild(repositoryId, pr.targetRefName, pr, buildExpectation, userAuth);
     let detectedSource = { branch: pr.sourceRefName, build: null, count: 0 };
     let detected = detectedTarget;
@@ -456,7 +495,8 @@ module.exports = async function (context, req) {
 
     let detectedPrStatus = { build: null, buildIds: [] };
     if (!detected.build) {
-      const expectedCiName = rule && rule.ci && rule.ci.name || branchCandidate && branchCandidate.ciName || '';
+      const expectedCiName = rule && rule.ci && rule.ci.name || branchCandidate && branchCandidate.ciName ||
+        (componentCandidates.length > 1 ? [...new Set(componentCandidates.map(item => item.ciName).filter(Boolean))] : '');
       detectedPrStatus = await getDetectedBuildFromPrStatus(repositoryId, pr, expectedCiName, userAuth);
       if (detectedPrStatus.build) {
         detected = {
@@ -487,6 +527,18 @@ module.exports = async function (context, req) {
       confidence: rule.confidence || '',
       country: partnerCountry,
       note: 'Recommended by branch mapping rule'
+    } : componentMapping ? {
+      source: 'branch-component-map',
+      ciName: componentMapping.ciName || '',
+      cdName: componentMapping.cdName || '',
+      ciId: componentMapping.ciId || '',
+      ciFolder: componentMapping.ciFolder || '',
+      cdId: componentMapping.cdId || '',
+      cdPath: componentMapping.cdPath || '',
+      environment: 'STG',
+      confidence: 'high',
+      country: partnerCountry,
+      note: 'Matched the named component in the PR target branch to the Staging CI/CD mapping'
     } : stgMapping ? {
       source: 'staging-csv',
       ciName: stgMapping.ciName || '',
@@ -538,6 +590,8 @@ module.exports = async function (context, req) {
       ? 'historical'
       : recommended || detectedBuild
       ? classify(recommended, detectedBuild)
+      : componentCandidates.length > 1
+      ? 'ambiguous'
       : possible
       ? 'possible'
       : lookupErrors.length
@@ -575,6 +629,20 @@ module.exports = async function (context, req) {
           confidence: rule.confidence,
           country: partnerCountry,
           source: 'branch-rule'
+        } : componentMapping ? {
+          matched: true,
+          key: 'branch-component:' + (componentMapping.ciName || ''),
+          label: componentMapping.ciName || '',
+          environment: 'STG',
+          confidence: 'high',
+          country: partnerCountry,
+          source: 'branch-component-map'
+        } : componentCandidates.length > 1 && !detectedBuild ? {
+          matched: false,
+          ambiguous: true,
+          confidence: 'low',
+          country: partnerCountry,
+          source: 'branch-component-map'
         } : stgMapping ? {
           matched: true,
           key: 'staging-csv:' + (stgMapping.ciName || ''),
@@ -596,6 +664,12 @@ module.exports = async function (context, req) {
         },
         recommended,
         possible,
+        componentCandidates: componentCandidates.length > 1 ? componentCandidates.map(item => ({
+          ciName: item.ciName || '',
+          cdName: item.cdName || '',
+          ciId: item.ciId || '',
+          cdId: item.cdId || ''
+        })) : [],
         detected: {
           ci: detectedBuild,
           targetBuildCount: detectedTarget.count,
@@ -605,11 +679,21 @@ module.exports = async function (context, req) {
           origin: detected.origin || (detectedBuild ? 'branch' : '')
         },
         evidence: {
-          searchOrder: ['target-branch', 'source-branch', 'pr-status', 'historical-builds', 'component-candidate'],
+          searchOrder: ['branch-rule', 'branch-component-map', 'target-branch', 'source-branch', 'pr-status', 'historical-builds', 'fuzzy-candidate'],
           targetBranch: { branch: shortBranch(pr.targetRefName), expectedCommit: commitFromBranch(pr.targetRefName), buildCount: detectedTarget.count, buildFound: !!detectedTarget.build, commitMatched: !!(detectedBuild && commitFromBranch(pr.targetRefName) && String(detectedBuild.sourceVersion || '').toLowerCase().startsWith(commitFromBranch(pr.targetRefName))), error: detectedTarget.error || null },
           sourceBranch: { branch: shortBranch(pr.sourceRefName), buildCount: detectedSource.count, buildFound: !!detectedSource.build, error: detectedSource.error || null },
           prStatus: { buildIds: detectedPrStatus.buildIds, buildFound: !!detectedPrStatus.build },
-          selected: detectedBuild ? (detected.origin || 'branch') : historicalMatch ? 'historical-builds' : possible ? 'component-candidate' : 'none'
+          selected: detectedBuild
+            ? (detected.origin || 'branch')
+            : historicalMatch
+            ? 'historical-builds'
+            : componentCandidates.length > 1
+            ? 'component-ambiguous'
+            : componentMapping
+            ? 'branch-component-map'
+            : possible
+            ? 'component-candidate'
+            : 'none'
         },
         historical: {
           count: historical.count,
@@ -625,6 +709,7 @@ module.exports = async function (context, req) {
             'mapped-only': 'Found mapping rule, but no relevant build run was detected yet',
             'detected-only': 'Detected a build run, but no mapping rule matched this PR',
             'country-mismatch': 'Detected CI/CD country is different from the PR partner country',
+            ambiguous: 'The PR target branch matches multiple CI/CD mappings; verify the pipeline before use',
             historical: 'CI/CD was verified from previous build runs for the same component',
             possible: 'No build evidence was found, but possible CI/CD was inferred from the PR branches',
             unavailable: 'Azure DevOps build history could not be read',
@@ -645,6 +730,7 @@ module.exports._test = {
   commitFromBranch,
   parseBuildId,
   buildIdsFromStatuses,
+  getDetectedBuildFromPrStatus,
   buildMatchesComponent,
   buildMatchesCountry,
   closestCompletedPr,
