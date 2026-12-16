@@ -9,6 +9,7 @@
     { "route": "/api/line-webhook", "methods": ["POST"], "allowedRoles": ["anonymous"] },
     { "route": "/api/company-monitor-collect", "methods": ["POST"], "allowedRoles": ["anonymous"] },
     { "route": "/api/company-deployment-monitor", "methods": ["GET"], "allowedRoles": ["it_support_approve", "admin"] },
+    { "route": "/api/company-deployment-monitor-export", "methods": ["GET"], "allowedRoles": ["it_support_approve", "admin"] },
     { "route": "/applications.html", "allowedRoles": ["authenticated"] },
     { "route": "/applications", "rewrite": "/applications.html", "allowedRoles": ["authenticated"] },
     { "route": "/operations.html", "allowedRoles": ["it_support_approve", "admin"], "headers": { "Cache-Control": "no-store, no-cache, must-revalidate" } },
