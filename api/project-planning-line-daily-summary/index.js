@@ -82,7 +82,12 @@ module.exports = async function (context, req) {
   const rootKey = typeof body.retryKey === 'string' && body.retryKey.trim() ? body.retryKey.trim() : `project-planning-daily-${date}`;
   if (rootKey.length > 200) { reply(400, { ok: false, error: 'Invalid retry key' }); return; }
   for (let i = 0; i < chunks.length; i++) {
-    const retryKey = createHash('sha256').update(`${rootKey}:${i + 1}`).digest('hex').slice(0, 32);
+    const digest = createHash('sha256').update(`${rootKey}:${i + 1}`).digest();
+    const bytes = Buffer.from(digest.subarray(0, 16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = bytes.toString('hex');
+    const retryKey = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     try {
       const result = await line.sendLinePush(chunks[i], { accessToken, targetId, retryKey });
       if (!result.ok && result.status !== 409) {
