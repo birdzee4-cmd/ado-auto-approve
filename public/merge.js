@@ -83,6 +83,8 @@ function renderMergeLookup(data) {
   const possible = data.possible || {};
   const recommendation = recommended.ciName ? recommended : possible;
   const hasPossible = !recommended.ciName && !!possible.ciName;
+  const componentCandidates = Array.isArray(data.componentCandidates) ? data.componentCandidates : [];
+  const hasAmbiguousMapping = !!(data.mapping && data.mapping.ambiguous && componentCandidates.length > 1);
   const detected = data.detected && data.detected.ci || null;
   const historical = data.historical || {};
   const lookupErrors = Array.isArray(data.lookupErrors) ? data.lookupErrors : [];
@@ -91,6 +93,7 @@ function renderMergeLookup(data) {
     matched: 'merge-ok',
     historical: 'merge-ok',
     'country-mismatch': 'merge-warn',
+    ambiguous: 'merge-warn',
     mismatch: 'merge-warn',
     'mapped-only': 'merge-info',
     'detected-only': 'merge-info',
@@ -101,6 +104,8 @@ function renderMergeLookup(data) {
 
   const recommendationTitle = hasPossible
     ? 'Candidate only — verify before use'
+    : hasAmbiguousMapping
+    ? 'Multiple component mappings need review'
     : recommended.source === 'historical-builds'
     ? 'Verified from historical builds'
     : data.mapping && data.mapping.label || 'No mapping rule';
@@ -137,10 +142,12 @@ function renderMergeLookup(data) {
         '<div class="merge-actions">' + prLink + '</div>' +
       '</div>' +
       '<div class="merge-card ' + statusClass + '">' +
-        '<div class="merge-card-label">' + escapeHtml(hasPossible ? 'Possible CI/CD' : 'Recommended CI/CD') + '</div>' +
+        '<div class="merge-card-label">' + escapeHtml(hasPossible || hasAmbiguousMapping ? 'Possible CI/CD' : 'Recommended CI/CD') + '</div>' +
         '<h3>' + escapeHtml(recommendationTitle) + '</h3>' +
         (hasPossible ? '<div class="merge-warning-note"><strong>⚠ Not a confirmed mapping</strong><span>This is only a suggestion from component names in the PR branches. Please verify CI/CD in Azure DevOps before using it.</span></div>' : '') +
+        (hasAmbiguousMapping ? '<div class="merge-warning-note"><strong>⚠ Multiple mappings match this component</strong><span>Select the CI/CD that belongs to this PR after checking Azure DevOps:</span><ul>' + componentCandidates.map(item => '<li>' + escapeHtml(item.ciName || '-') + ' → ' + escapeHtml(item.cdName || '-') + ' (CI ' + escapeHtml(item.ciId || '-') + ', CD ' + escapeHtml(item.cdId || '-') + ')</li>').join('') + '</ul></div>' : '') +
         (recommended.source === 'historical-builds' ? '<div class="merge-evidence-note"><strong>✓ Historical evidence found</strong><span>This CI/CD was used by previous builds for the same branch component.</span></div>' : '') +
+        (recommended.source === 'branch-component-map' ? '<div class="merge-evidence-note"><strong>✓ Component mapping matched</strong><span>The component in the PR target branch matches the configured CI/CD mapping. A current build run is shown separately.</span></div>' : '') +
         '<dl class="merge-definition-list">' +
           '<dt>CI</dt><dd>' + escapeHtml(recommendation.ciName || '-') + '</dd>' +
           '<dt>CD</dt><dd>' + escapeHtml(recommendation.cdName || '-') + '</dd>' +
@@ -178,7 +185,7 @@ function renderEvidence(evidence, pr, detected) {
   const target = item.targetBranch || {};
   const source = item.sourceBranch || {};
   const state = value => value ? '<span class="evidence-state evidence-found">Found</span>' : '<span class="evidence-state evidence-missing">Not found</span>';
-  return '<div class="merge-card merge-card-full merge-info"><div class="merge-card-label">Evidence used</div><h3>Exact branch/build evidence is checked before component candidates</h3><div class="merge-evidence-summary">' +
+  return '<div class="merge-card merge-card-full merge-info"><div class="merge-card-label">Evidence used</div><h3>Build evidence and target branch component mapping are checked separately</h3><div class="merge-evidence-summary">' +
     '<div><span>Target branch</span><code>' + escapeHtml(target.branch || pr.targetBranch || '-') + '</code>' + state(target.buildFound) + '<small>' + escapeHtml(target.buildCount || 0) + ' build(s)' + (target.expectedCommit ? ' · commit ' + escapeHtml(target.expectedCommit) + (target.commitMatched ? ' matched' : '') : '') + '</small></div>' +
     '<div><span>Source branch</span><code>' + escapeHtml(source.branch || pr.sourceBranch || '-') + '</code>' + state(source.buildFound) + '<small>' + escapeHtml(source.buildCount || 0) + ' build(s)</small></div>' +
     '<div><span>PR status build</span>' + state(item.prStatus && item.prStatus.buildFound) + '<small>' + escapeHtml((item.prStatus && item.prStatus.buildIds || []).join(', ') || '-') + '</small></div>' +
