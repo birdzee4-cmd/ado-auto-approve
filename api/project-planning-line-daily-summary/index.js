@@ -10,6 +10,23 @@ function authorized(req, expected) {
   return token.length >= 32 && Buffer.byteLength(token) === Buffer.byteLength(supplied) && timingSafeEqual(Buffer.from(token), Buffer.from(supplied));
 }
 
+function safeLineError(body) {
+  if (typeof body !== 'string') return {};
+  let parsed;
+  try { parsed = JSON.parse(body); } catch { return {}; }
+  if (!parsed || typeof parsed !== 'object') return {};
+  const safeText = (value) => typeof value === 'string'
+    ? value.replace(/[\r\n\t]+/g, ' ').slice(0, 400)
+    : undefined;
+  const details = Array.isArray(parsed.details)
+    ? parsed.details.slice(0, 8).map((item) => ({
+        property: safeText(item?.property),
+        message: safeText(item?.message)
+      })).filter((item) => item.property || item.message)
+    : [];
+  return { message: safeText(parsed.message), details };
+}
+
 module.exports = async function (context, req) {
   const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
   const reply = (status, body) => { context.res = { status, headers, body }; };
@@ -69,8 +86,27 @@ module.exports = async function (context, req) {
     try {
       const result = await line.sendLinePush(chunks[i], { accessToken, targetId, retryKey });
       if (!result.ok && result.status !== 409) {
-        context.log.error('Project Planning daily LINE summary batch failed', { batch: i + 1, status: result.status });
-        reply(502, { ok: false, summaryDate: date, sentParts: i, totalParts: chunks.length, failedPart: i + 1, error: `LINE request failed (HTTP ${result.status})` });
+        const lineError = safeLineError(result.body);
+        const retryable = [408, 425, 429].includes(result.status) || result.status >= 500;
+        const responseStatus = result.status >= 400 && result.status < 500 && !retryable
+          ? result.status
+          : 502;
+        context.log.error('Project Planning daily LINE summary batch failed', {
+          batch: i + 1,
+          status: result.status,
+          lineMessage: lineError.message,
+          lineDetails: lineError.details
+        });
+        reply(responseStatus, {
+          ok: false,
+          summaryDate: date,
+          sentParts: i,
+          totalParts: chunks.length,
+          failedPart: i + 1,
+          error: `LINE request failed (HTTP ${result.status})`,
+          ...(lineError.message ? { lineMessage: lineError.message } : {}),
+          ...(lineError.details?.length ? { lineDetails: lineError.details } : {})
+        });
         return;
       }
     } catch (error) {
