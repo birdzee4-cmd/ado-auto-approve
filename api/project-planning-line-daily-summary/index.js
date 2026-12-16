@@ -84,8 +84,14 @@ module.exports = async function (context, req) {
     current += entry;
   }
   if (current.trim()) chunks.push(current);
-  const rootKey = typeof body.retryKey === 'string' && body.retryKey.trim() ? body.retryKey.trim() : `project-planning-daily-${date}`;
-  if (rootKey.length > 200) { reply(400, { ok: false, error: 'Invalid retry key' }); return; }
+  const retrySeed = typeof body.retryKey === 'string' && body.retryKey.trim() ? body.retryKey.trim() : `project-planning-daily-${date}`;
+  if (retrySeed.length > 200) { reply(400, { ok: false, error: 'Invalid retry key' }); return; }
+  // Include the actual report text in the LINE idempotency key. A date-only key
+  // makes LINE treat corrected content (for example, newly added completion
+  // times) as a duplicate of an earlier version of the same day's report.
+  const rootKey = createHash('sha256').update(`${retrySeed}\n${chunks.join('\n---PART---\n')}`).digest('hex');
+  let sentParts = 0;
+  let duplicateParts = 0;
   for (let i = 0; i < chunks.length; i++) {
     const digest = createHash('sha256').update(`${rootKey}:${i + 1}`).digest();
     const bytes = Buffer.from(digest.subarray(0, 16));
@@ -95,7 +101,12 @@ module.exports = async function (context, req) {
     const retryKey = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     try {
       const result = await line.sendLinePush(chunks[i], { accessToken, targetId, retryKey });
-      if (!result.ok && result.status !== 409) {
+      if (result.status === 409) {
+        // LINE confirms that this exact request key was already accepted.
+        duplicateParts++;
+      } else if (result.ok) {
+        sentParts++;
+      } else {
         const lineError = safeLineError(result.body);
         const retryable = [408, 425, 429].includes(result.status) || result.status >= 500;
         const responseStatus = result.status >= 400 && result.status < 500 && !retryable
@@ -110,7 +121,8 @@ module.exports = async function (context, req) {
         reply(responseStatus, {
           ok: false,
           summaryDate: date,
-          sentParts: i,
+          sentParts,
+          duplicateParts,
           totalParts: chunks.length,
           failedPart: i + 1,
           error: `LINE request failed (HTTP ${result.status})`,
@@ -121,10 +133,10 @@ module.exports = async function (context, req) {
       }
     } catch (error) {
       context.log.error('Project Planning daily LINE summary batch failed', { batch: i + 1, message: error.message });
-      reply(502, { ok: false, summaryDate: date, sentParts: i, totalParts: chunks.length, failedPart: i + 1, error: 'LINE notification failed' });
+      reply(502, { ok: false, summaryDate: date, sentParts, duplicateParts, totalParts: chunks.length, failedPart: i + 1, error: 'LINE notification failed' });
       return;
     }
   }
-  reply(200, { ok: true, summaryDate: date, projectCount: projects.length, sentParts: chunks.length });
+  reply(200, { ok: true, summaryDate: date, projectCount: projects.length, sentParts, duplicateParts });
 };
 
