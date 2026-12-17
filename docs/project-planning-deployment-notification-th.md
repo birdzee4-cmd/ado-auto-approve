@@ -1,9 +1,9 @@
 # Project Planning → Deployment Notification
 
-สถานะเอกสาร: แผนปัจจุบัน ณ 2 ธันวาคม 2026 (Asia/Bangkok)  
-สถานะโครงการ: **Flow รุ่น v1.0.35 ใช้งานจริงและ Sync SQL → SharePoint ได้; ยังไม่เปิดส่ง Teams/LINE จริง**  
-Flow ที่ใช้งานอยู่: `OperationsHub-ProjectPlanningDeploymentNotificationv1.0.35`  
-แพ็กเกจถัดไปสำหรับทดสอบ transition: `OperationsHub-ProjectPlanningDeploymentNotificationv1.0.39`
+สถานะเอกสาร: แผนปัจจุบัน ณ 3 ธันวาคม 2026 (Asia/Bangkok)
+สถานะโครงการ: **Flow รุ่น v1.0.41 ใช้งานจริงและ Sync SQL → SharePoint ได้; ปรับเงื่อนไขแจ้งเตือนเป็น `400 → 210`**
+Flow ที่ใช้งานอยู่: `OperationsHub-ProjectPlanningDeploymentNotificationv1.0.41`
+เป้าหมายรุ่นถัดไป: เปิดใช้งาน Teams/LINE สำหรับ transition `400 → 210`
 Environment: `buzzeebees.com (default)`  
 ผู้ดูแล Flow: `IT Support`
 
@@ -16,8 +16,8 @@ Environment: `buzzeebees.com (default)`
 1. อ่าน `dbo.Internal_ProjectPlanning` เฉพาะรายการที่ `TargetDate` เป็นวันที่ปัจจุบัน
 2. เก็บข้อมูล SQL row ที่อ่านได้ลง SharePoint list `Project Planning Deployment Notifications`
 3. ใช้ `TaskPlanningID` เป็น business key เพื่อ update รายการเดิม และ create เฉพาะรายการที่ยังไม่มี
-4. เก็บสถานะล่าสุดและสถานะก่อนหน้า เพื่อประเมิน transition `400 → 410`
-5. ส่งข้อความเฉพาะเมื่อพบการเปลี่ยนจาก `400` เป็น `410`
+4. เก็บสถานะล่าสุดและสถานะก่อนหน้า เพื่อประเมิน transition `400 → 210`
+5. ส่งข้อความเฉพาะเมื่อพบการเปลี่ยนจาก `400` เป็น `210`
 6. ส่ง Microsoft Teams ไปยัง `Test Monitor Send Message` และส่ง LINE พร้อมบันทึกผลแยกช่องทาง
 7. ตรวจสอบย้อนหลังได้จาก SharePoint และหน้า Notification Log โดยไม่ปะปนกับ Deployment Report เดิม
 
@@ -27,8 +27,9 @@ Environment: `buzzeebees.com (default)`
 
 | Status | ความหมาย | การทำงานของ Flow |
 |---:|---|---|
-| `400` | Ready to Deploy / Build ผ่านและพร้อมให้เจ้าหน้าที่ส่งใบงาน | เก็บเป็น baseline หรืออัปเดต snapshot; ไม่แจ้ง |
-| `410` | Deploy Done หลังเจ้าหน้าที่ส่งใบงาน | แจ้งเฉพาะเมื่อสถานะก่อนหน้าที่เก็บไว้คือ `400` |
+| `400` | Ready to Deploy / พร้อมเริ่ม Build | เก็บเป็น baseline หรืออัปเดตข้อมูล; ไม่แจ้ง |
+| `210` | Swap and Submit to Test หลัง Build/Deploy สำเร็จ | แจ้ง Teams/LINE เมื่อสถานะก่อนหน้าคือ `400` |
+| `410` | Deploy Done หลัง Tester ทดสอบและปิดใบงาน | เก็บสถานะและประวัติ; ไม่แจ้งซ้ำ |
 
 สถานะอื่นอยู่นอกเงื่อนไขแจ้งเตือนปัจจุบัน
 
@@ -49,7 +50,7 @@ Apply to each SQL row
   ↓
 ประเมิน PreviousSourceStatus → SourceStatus
   ↓
-ถ้า 400 → 410 และยังไม่เคยแจ้ง → Teams → LINE
+ถ้า 400 → 210 และยังไม่เคยแจ้ง → Teams → LINE
 ```
 
 SQL เป็น read-only; SharePoint เป็นสำเนาข้อมูลล่าสุดแบบคอลัมน์ 1:1 กับ SQL และเป็น notification log; `TaskPlanningID` คือ key สำหรับ upsert
@@ -99,7 +100,7 @@ Flow จะสร้างรายการใน History list เฉพาะ�
 
 ## 5. สิ่งที่ดำเนินการเรียบร้อยแล้ว
 
-- ยืนยันความหมายสถานะ `400 = Ready to Deploy`, `410 = Deploy Done`
+- ยืนยันความหมายสถานะ `400 = Ready to Deploy`, `210 = Swap and Submit to Test`, `410 = Deploy Done`
 - ยืนยัน SQL source `stg-sql-buzzebees.dbo.Internal_ProjectPlanning`
 - เชื่อมต่อ SQL ด้วย `IT SQL connector` ได้สำเร็จ
 - สร้าง/นำเข้าและเปิดใช้งาน Flow รุ่นก่อนหน้าใน Power Automate
@@ -107,7 +108,7 @@ Flow จะสร้างรายการใน History list เฉพาะ�
 - ยืนยันจาก run จริงของ `.35` ว่า SQL → SharePoint และการค้นหารายการด้วย `TaskPlanningID` ทำงานสำเร็จ
 - จัดทำแพ็กเกจ `.38` จากฐาน `.35` เพื่อเพิ่มการบันทึก `PreviousSourceStatus` และ `TransitionKey` แต่ Import ไม่ผ่าน จึงไม่ใช้รุ่นนี้
 - จัดทำแพ็กเกจ `.39` โดยคงโครงสร้าง package/manifest ของรุ่น `.35` ที่ Import ได้ และเพิ่มเฉพาะ `PreviousSourceStatus` กับ `TransitionKey` ในขั้นตอน Update item; รอผู้ใช้ Import และทดสอบ
-- ปรับ query ให้เลือกข้อมูลตาม `TargetDate` ของวันนี้ และไม่กรองเฉพาะ `Status=410`
+- ปรับ query ให้เลือกข้อมูลตาม `TargetDate` ของวันนี้ และไม่กรองเฉพาะ `Status=210`
 - เพิ่ม `Get items for row` เพื่อค้นหา SharePoint ด้วย `TaskPlanningID`
 - เพิ่มเงื่อนไข `SourceItemExists`
 - ตรวจ run ล่าสุดแล้ว: `Get rows V2`, `Get items`, `Apply to each SourceRow` สำเร็จ
@@ -125,9 +126,9 @@ Flow จะสร้างรายการใน History list เฉพาะ�
 | Full-row snapshot | อยู่ระหว่างยืนยัน | `.35` เขียนข้อมูลเข้า SharePoint ได้; ต้องตรวจครบทุกคอลัมน์ใน environment จริง |
 | SharePoint upsert/dedup | ผ่านการทดสอบในรุ่นก่อนหน้า | รายการเดิม update; รายการใหม่ create; ต้องยืนยันซ้ำหลัง Import `.35` |
 | Previous/current status | มีโครงสร้างแล้ว | ต้องตรวจค่าหลัง run ในรายการจริง |
-| Transition `400 → 410` | มีโครงสร้างประเมินแล้ว | ยังต้องทดสอบข้อมูลที่เปลี่ยนจริง |
-| Teams notification | ยังไม่เปิดใช้งาน | ปลายทางพร้อม แต่ยังต้องเพิ่ม/ตรวจ action ส่งจริง |
-| LINE notification | ยังไม่เปิดใช้งาน | ต้องตรวจ API route, token และ HTTP action |
+| Transition `400 → 210` | ปรับเป็นเงื่อนไขหลักแล้ว | ต้องทดสอบ transition จริง |
+| Teams notification | อยู่ระหว่างเปิดใช้งาน | ใช้ห้อง `Test Monitor Send Message` |
+| LINE notification | API รองรับ status `210` แล้ว | ต้องผูก HTTP action, token และ target ให้ครบ |
 | Notification Log page | มีแผน/โค้ดแยกจาก report เดิม | ต้องตรวจ production |
 | Production cutover | ยังไม่เสร็จ | คง `.35` เป็นรุ่นใช้งานจนกว่าจะมีแพ็กเกจรุ่นใหม่ที่ Import และทดสอบผ่าน |
 
@@ -137,7 +138,7 @@ Flow จะสร้างรายการใน History list เฉพาะ�
 2. เพิ่มใน Flow ให้เปรียบเทียบ `SourceStatus` เดิมกับ `Status` ปัจจุบันจาก SQL
 3. ถ้าค่าต่างกัน ให้ `Create item` ใน History list; ถ้าเท่ากันให้ข้าม เพื่อไม่สร้างประวัติซ้ำ
 4. คงการ upsert Main list และ `PreviousSourceStatus` เดิมไว้ ไม่ใช้เป็น audit log
-5. ทดสอบ 3 กรณี: รายการใหม่เป็น baseline, `400 → 410` สร้าง History 1 รายการ, รันซ้ำโดยสถานะเดิมไม่สร้างซ้ำ
+5. ทดสอบ 3 กรณี: รายการใหม่เป็น baseline, `400 → 210` สร้าง History/Notification 1 รายการ, `210 → 410` เก็บประวัติแต่ไม่แจ้งซ้ำ, รันซ้ำโดยสถานะเดิมไม่สร้างซ้ำ
 6. ตรวจจาก History list ว่าสามารถนับจำนวน transition และดูค่าเก่า/ค่าใหม่ได้จริง
 7. เพิ่ม/เปิด Teams action ไปยัง `Test Monitor Send Message`
 8. บันทึก `TeamsStatus`, `TeamsSentAt`, `ErrorMessage` และเชื่อม LINE ผ่าน API route
@@ -148,7 +149,8 @@ Flow จะสร้างรายการใน History list เฉพาะ�
 - ข้อมูล TargetDate วันนี้ถูกเก็บใน SharePoint ครบทุกฟิลด์ที่กำหนด
 - การรันซ้ำไม่สร้างรายการซ้ำ โดยใช้ `TaskPlanningID`
 - baseline `400` ไม่ส่งข้อความ
-- transition `400 → 410` ส่ง Teams/LINE ครั้งเดียวต่อ `TransitionKey`
+- transition `400 → 210` ส่ง Teams/LINE ครั้งเดียวต่อ `TransitionKey`
+- transition `210 → 410` ไม่ส่งข้อความซ้ำ และยังบันทึกประวัติได้
 - retry ได้โดยไม่ส่งช่องทางที่สำเร็จแล้วซ้ำ
 - SharePoint ตรวจสอบสถานะและเวลาแยก Teams/LINE ได้
 - Flow ทำงานต่อเนื่องและไม่มี sender เดิมส่งซ้ำ

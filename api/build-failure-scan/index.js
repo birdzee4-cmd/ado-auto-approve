@@ -11,6 +11,7 @@ const sp = require('../shared/sharepoint-client');
 const teams = require('../shared/teams-notifier');
 const diagnosticsService = require('../shared/build-diagnostics-service');
 const { isNotifiableBuildEnvironment } = require('../shared/build-environment');
+const { isScriptPipeline } = require('../shared/script-pipeline-filter');
 
 module.exports = async function (context, req) {
   function jsonResponse(status, payload) {
@@ -537,7 +538,7 @@ function parseOptions(body) {
 function isStagingBuild(build, options) {
   const pipelineName = String(build && build.definition && build.definition.name || '').toLowerCase();
   const branch = String(build && build.sourceBranch || '').toLowerCase();
-  if (pipelineName.includes('schedule') || pipelineName.includes('scripts')) return false;
+  if (pipelineName.includes('schedule') || isScriptPipeline(pipelineName, build && build.repository && build.repository.name)) return false;
   if (!isNotifiableBuildEnvironment(pipelineName)) return false;
   if (options.pipelineKeyword && !pipelineName.includes(options.pipelineKeyword)) return false;
   if (options.branchPrefix && !branch.startsWith(options.branchPrefix)) return false;

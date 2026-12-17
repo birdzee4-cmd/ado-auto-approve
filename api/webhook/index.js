@@ -10,6 +10,7 @@ const deploymentEvents = require('../shared/ado-deployment-event-service');
 const deploymentEventStore = require('../shared/ado-deployment-event-store');
 const { enrichBuildPullRequest } = require('../shared/build-pr-lineage');
 const { getBuildEnvironment } = require('../shared/build-environment');
+const { isScriptPipeline } = require('../shared/script-pipeline-filter');
 
 function escapeMarkdown(value) {
     return String(value == null ? '-' : value)
@@ -89,7 +90,7 @@ module.exports = async function (context, req) {
             }
             await deploymentEventStore.save(normalized);
             context.log(`webhook: deployment event saved eventId=${normalized.eventId}`);
-            if (String(normalized.result || '').toLowerCase() === 'failed' && String(normalized.environmentGroup || '').toLowerCase() === 'production' && process.env.TEAMS_WEBHOOK_URL) {
+            if (String(normalized.result || '').toLowerCase() === 'failed' && String(normalized.environmentGroup || '').toLowerCase() === 'production' && process.env.TEAMS_WEBHOOK_URL && !isScriptPipeline(normalized.pipelineName, normalized.repositoryName)) {
                 const alertKey = `teams:deployment-failed:${normalized.eventId}`;
                 let sent = false;
                 try {
@@ -151,6 +152,12 @@ module.exports = async function (context, req) {
         if (!buildEnvironment) {
             context.log(`webhook: ignored build.complete - unsupported build environment pipeline=${definitionName || '-'}`);
             context.res = { status: 200, body: 'OK (ignored unsupported build environment)' };
+            return;
+        }
+
+        if (isScriptPipeline(definitionName, repo)) {
+            context.log(`webhook: Teams build failure notification skipped for Scripts pipeline=${definitionName || '-'} repository=${repo || '-'}`);
+            context.res = { status: 200, body: 'OK (Scripts build failure Teams notification skipped)' };
             return;
         }
 

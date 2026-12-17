@@ -622,6 +622,7 @@ Body ตัวอย่าง:
 - สำหรับ build ที่ยังไม่เคยแจ้งเตือน ระบบจะดึง timeline/log แล้ววิเคราะห์ root cause ด้วย diagnostics catalog เดียวกับหน้า `/build-diagnostics.html?buildId=...`
 - Teams message จะแสดง root cause summary, error key, failed command, file/line/column, impact chain, warnings และแนวทางแก้ไขถ้าวิเคราะห์ได้
 - ส่ง Teams หนึ่งครั้งต่อ build ด้วย `Event_Key` รูปแบบ `teams:build-failed:<buildId>`
+- ข้าม Teams อัตโนมัติสำหรับ pipeline/repository ที่มีคำเต็ม `Script` หรือ `Scripts` ทั้ง webhook และ REST polling; ข้อมูล build/deployment ยังคงถูกบันทึกสำหรับ monitoring
 - บันทึก SharePoint Log ด้วย source `ADO REST Build Failure Scan`
 
 แนะนำให้ตั้ง Logic Apps เรียกทุก 30 นาที โดยใช้ workflow แบบประหยัด cost เพียง 2 steps: Recurrence + HTTP POST และใช้ `lookbackMinutes` 30 นาที เพื่อให้อยู่ใต้ free tier ประมาณ 2,880 executions/เดือน จาก free tier 4,000 actions/เดือน พร้อมให้ duplicate guard กันการส่งซ้ำ
