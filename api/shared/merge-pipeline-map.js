@@ -173,8 +173,13 @@ function getPipelineCountry(item) {
 const GENERIC_CANDIDATE_TOKENS = new Set([
   'net', 'node', 'react', 'web', 'api', 'service', 'services', 'module', 'plugin',
   'moduleandplugin', 'merge', 'mergecode', 'mergecodeproduction', 'production',
-  'staging', 'stage', 'stg', 'master', 'main', 'develop', 'development', 'th',
+  'staging', 'stage', 'stg', 'master', 'main', 'develop', 'development', 'overseas', 'th',
   'docker', 'vm', 'earth', 'dol', 'poppper', 'userstory', 'bug', 'fix', 'into', 'branch'
+]);
+
+const GENERIC_COMPONENT_TOKENS = new Set([
+  'api', 'backoffice', 'campaign', 'docker', 'management', 'module', 'portal',
+  'product', 'service', 'sales', 'website', 'web', 'worker'
 ]);
 
 function candidateParts(value) {
@@ -211,7 +216,7 @@ function buildCandidateTokens(pr) {
   return [...new Set(tokens)].sort((a, b) => b.length - a.length);
 }
 
-function scoreStagingCandidate(item, tokens, countryCode) {
+function scoreStagingCandidate(item, tokens, countryCode, targetBranch) {
   const pipelineCountry = getPipelineCountry(item);
   if (countryCode && pipelineCountry.code !== countryCode) return 0;
   const ci = normalizeForCandidate(item && item.ciName);
@@ -219,6 +224,8 @@ function scoreStagingCandidate(item, tokens, countryCode) {
   if (!ci) return 0;
   let score = 0;
   let matchedTokens = 0;
+  let namedComponentMatch = false;
+  const target = normalizeForCandidate(targetBranch);
   for (const token of tokens) {
     if (token === '__component_api') {
       if (ci.includes('api')) score += 100;
@@ -232,6 +239,7 @@ function scoreStagingCandidate(item, tokens, countryCode) {
     if (ci.includes(token)) {
       score = Math.max(score, token.length + 20);
       matchedTokens += 1;
+      if (token.length >= 6 && target.includes(token)) namedComponentMatch = true;
     } else if (cd.includes(token)) {
       score = Math.max(score, token.length + 10);
       matchedTokens += 1;
@@ -241,18 +249,61 @@ function scoreStagingCandidate(item, tokens, countryCode) {
   // generic token such as "portal". This prevents Docker/Web variants from
   // outranking an API pipeline that matches Sales + Portal.
   score += matchedTokens * 8;
+  // A named component in a MergeCode branch is stronger evidence than a
+  // broad type hint (for example, "API" in a PR title). Keep the candidate
+  // tied to BuzzPosPilot instead of an unrelated API pipeline mentioning
+  // "Transfer".
+  if (namedComponentMatch) score += 200;
   if (ci.includes('stg')) score += 3;
   if (ci.includes('docker')) score += 2;
   if (countryCode && pipelineCountry.code === countryCode) score += 100;
   return score;
 }
 
+function findStagingMappingsByBranchComponent(pr) {
+  const target = normalizeForCandidate(pr && pr.targetRefName);
+  if (!target) return [];
+  // Use tokens present in the target branch only. PR titles and source
+  // branches often contain feature words that happen to match another
+  // pipeline (for example, "Transfer" matching PointTransfer).
+  const tokens = [...new Set(candidateParts(pr && pr.targetRefName)
+    .map(normalizeForCandidate)
+    .filter(token => token.length >= 6 && !GENERIC_COMPONENT_TOKENS.has(token)))];
+  const matches = (Array.isArray(STG_CI_CD_MAP) ? STG_CI_CD_MAP : [])
+    .flatMap(item => tokens
+      .filter(token => normalizeForCandidate(item && item.ciName).includes(token) ||
+        normalizeForCandidate(item && item.cdName).includes(token))
+      .map(token => ({ item, token })))
+    .filter(item => {
+      const country = getPartnerCountry(pr).code;
+      return (!country || getPipelineCountry(item.item).code === country) &&
+        mappingMatchesOverseas(item.item, pr);
+    })
+    .sort((a, b) => b.token.length - a.token.length);
+  if (!matches.length) return [];
+  const strongest = matches.filter(match => match.token.length === matches[0].token.length);
+  const distinctPipelines = new Map(strongest.map(match => [
+    String(match.item.ciId || match.item.ciName) + '|' + String(match.item.cdId || match.item.cdName),
+    match.item
+  ]));
+  // If the strongest branch component maps to multiple CI/CD pairs, avoid
+  // silently selecting one. The caller can show all matching definitions.
+  return [...distinctPipelines.values()];
+}
+
+function findStagingMappingByBranchComponent(pr) {
+  const matches = findStagingMappingsByBranchComponent(pr);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function findPossibleStagingPipelineMapping(pr) {
+  const branchComponentMappings = findStagingMappingsByBranchComponent(pr);
+  if (branchComponentMappings.length) return branchComponentMappings.length === 1 ? branchComponentMappings[0] : null;
   const tokens = buildCandidateTokens(pr);
   const country = getPartnerCountry(pr);
   if (!tokens.length) return null;
   const candidates = (Array.isArray(STG_CI_CD_MAP) ? STG_CI_CD_MAP : [])
-    .map(item => ({ item, score: scoreStagingCandidate(item, tokens, country.code) }))
+    .map(item => ({ item, score: scoreStagingCandidate(item, tokens, country.code, pr && pr.targetRefName) }))
     .filter(result => result.score > 0)
     .sort((a, b) => b.score - a.score ||
       Number(mappingMatchesOverseas(b.item, pr)) - Number(mappingMatchesOverseas(a.item, pr)));
@@ -273,6 +324,8 @@ module.exports = {
   MERGE_PIPELINE_RULES,
   findMergePipelineRule,
   findStagingPipelineMappingByCi,
+  findStagingMappingByBranchComponent,
+  findStagingMappingsByBranchComponent,
   findPossibleStagingPipelineMapping,
   buildCandidateTokens,
   countryCodeFromText,

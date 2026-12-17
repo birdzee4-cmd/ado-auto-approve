@@ -18,6 +18,31 @@ test('branch component matching selects BuzzPosPilot instead of a generic Net pi
   assert.equal(result.cdId, '6068');
 });
 
+test('target branch component selects BuzzPosPilot despite unrelated title tokens', () => {
+  const pr = {
+    title: '[POS][Backend][API]: Transfer Stock Reason into BuzzPosPilot',
+    repository: { name: 'Net' },
+    sourceRefName: 'refs/heads/Merge/Earth/feature',
+    targetRefName: 'refs/heads/MergeCodeProduction/TH/2026/ModuleandPlugin/BuzzPosPilot'
+  };
+  assert.equal(mapping.findPossibleStagingPipelineMapping(pr).ciName, 'STG_Service_Module_BuzzPosPilot-CI');
+  assert.equal(mapping.findStagingMappingByBranchComponent(pr).ciId, '7093');
+});
+
+test('component mapping reports multiple pipelines instead of silently picking one', () => {
+  const matches = mapping.findStagingMappingsByBranchComponent({
+    repository: { name: 'Net' },
+    sourceRefName: 'refs/heads/Merge/feature',
+    targetRefName: 'refs/heads/MergeCodeProduction/TH/2026/UserManagement/OP_Service_UserManagement_FromVC1.0'
+  });
+  assert.equal(matches.length > 1, true);
+  assert.equal(mapping.findStagingMappingByBranchComponent({
+    repository: { name: 'Net' },
+    sourceRefName: 'refs/heads/Merge/feature',
+    targetRefName: 'refs/heads/MergeCodeProduction/TH/2026/UserManagement/OP_Service_UserManagement_FromVC1.0'
+  }), null);
+});
+
 test('generic Net repository name alone does not produce a pipeline candidate', () => {
   const result = mapping.findPossibleStagingPipelineMapping({
     repository: { name: 'Net' },

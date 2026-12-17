@@ -262,16 +262,15 @@ Activity ใช้ SharePoint approval log เป็นจุดตั้งต�
 
 ผู้ใช้ต้อง Connect Azure DevOps ก่อน ระบบจะใช้ delegated token ของผู้ใช้ทั้งตอนอ่าน PR และค้นหา build run หาก connection ไม่มีหรือ refresh ไม่สำเร็จ หน้าเว็บจะแสดงปุ่ม Connect Azure DevOps แทนการ fallback ไปใช้ `ADO_PAT`
 
-Logic เป็นแบบ Hybrid:
+Logic เป็นแบบ Hybrid และแยก “mapping ที่คาดหมาย” ออกจาก “หลักฐาน build ที่เกิดขึ้นจริง”:
 
-1. ดึง PR จริงจาก Azure DevOps
-2. อ่าน repository, source branch, target branch
-3. ตรวจ build run ของ target branch และ source branch
-4. หากยังไม่พบ ให้ตรวจ PR status เพื่อหา build ที่ผูกกับ PR โดยตรง
-5. ถ้า match branch rule เฉพาะ ให้ใช้ rule นั้น
-6. ถ้าพบ CI run ให้ lookup จาก Staging CI/CD mapping
-7. หาก PR ปัจจุบันยังไม่มี build ให้แยก component จากชื่อ branch แล้วตรวจ build/PR เก่าของ CI เดียวกันย้อนหลัง 18 เดือน
-8. หากยังไม่มีหลักฐาน build จึงแสดง Possible CI/CD จาก branch-name matching
+1. ดึง PR จริงจาก Azure DevOps และอ่าน repository/source/target branch
+2. หา mapping จาก branch rule หรือชื่อ component ใน target branch
+3. ตรวจ build ของ target/source branch เฉพาะ CI ที่ mapping คาดหมายไว้ และจำกัดผลตามช่วงเวลา PR
+4. หากยังไม่พบ ให้ตรวจ PR status โดยเลือกเฉพาะ build ของ CI ที่อยู่ใน candidate set
+5. หาก PR ยังไม่มี build ปัจจุบัน ให้ตรวจ build/PR เก่าของ CI เดียวกันย้อนหลัง 18 เดือน
+6. หากยังหา mapping ตรงไม่ได้ จึงใช้ fuzzy matching จาก branch/title เพื่อแสดง Candidate เท่านั้น
+7. หาก component เดียวตรงกับหลาย CI/CD mapping pairs ระบบแสดงรายการกำกวมและไม่สุ่มเลือก
 
 การจับคู่ใช้ Partner Country จาก PR title/source branch/target branch เป็นเงื่อนไขบังคับ:
 
@@ -296,7 +295,7 @@ Azure DevOps ถูกใช้แบบ read-only เท่านั้น ฟ�
 - Recommended CD name
 - CI ID / CI folder
 - CD ID / CD path
-- Mapping source เช่น `branch-rule` หรือ `staging-csv`
+- Mapping source เช่น `branch-rule`, `branch-component-map`, `staging-csv` หรือ `historical-builds`
 - Detected build run, status, result, branch, build link
 - Historical evidence พร้อม PR/build link และ confidence
 - Lookup warning แยกจากกรณีที่ไม่มี build จริง
@@ -317,7 +316,7 @@ api/shared/stg-ci-cd-map.json
 | `release-pipelines.csv` | รายชื่อ CD |
 | `ci_cd_mapping.csv` | Mapping CI -> CD |
 
-ปัจจุบัน import เฉพาะ Staging (`stg`) เข้า repo จำนวนประมาณ 2,891 mappings
+ปัจจุบัน import เฉพาะ Staging (`stg`) เข้า repo จำนวนประมาณ 2,892 mappings
 
 เมื่อมี CI/CD ใหม่:
 
@@ -1302,9 +1301,17 @@ node -e "JSON.parse(require('fs').readFileSync('public/staticwebapp.config.json'
 แยกสาเหตุ:
 
 - ไม่มี build run บน target branch
-- detected CI ไม่มีใน `stg-ci-cd-map.json`
-- CSV mapping ยังไม่ได้เพิ่ม CI -> CD
-- เป็น branch pattern ใหม่ที่ต้องเพิ่ม rule เฉพาะ
+- component ใน target branch ไม่ตรงกับชื่อ/alias ใน `stg-ci-cd-map.json`
+- CI มีหลาย CD mapping หรือชื่อ component ไม่ตรงกับรูปแบบ branch ปัจจุบัน
+- CI ยังไม่มีคู่ CD ใน mapping CSV
+
+การดูแลระยะยาว:
+
+- เพิ่ม/แก้ mapping ที่ระดับ component หรือ pipeline เมื่อมี pipeline ใหม่ ไม่เพิ่ม rule ตามเลข PR
+- ตรวจให้ component name ใน target branch ตรงกับ CI/CD name ใน mapping CSV และมี CI/CD definition ID, ประเทศ และ environment ครบ
+- ใช้ target branch เป็นตัวระบุ component หลัก; PR title และ source branch เป็นข้อมูลประกอบสำหรับ candidate เท่านั้น
+- เมื่อ target branch ระบุ component ไม่ได้จึงค่อยแสดง fuzzy candidate; ถ้า component เดียวชนหลาย CI/CD mapping ให้แสดงรายการที่ชนพร้อมหลักฐาน แทนการสุ่มเลือก
+- สำหรับ PR ที่ไม่มี build run ระบบยังค้น mapping ของ CI/CD ได้ แต่ต้องแสดง mapped-only จนกว่าจะมี run/status ที่ยืนยัน CI จริง
 
 ### Daily Summary ไม่ส่ง
 
@@ -1327,6 +1334,8 @@ node -e "JSON.parse(require('fs').readFileSync('public/staticwebapp.config.json'
 5. monitor production
 
 ### เพิ่ม rule Merge เฉพาะ pattern
+
+เพิ่ม rule เฉพาะเมื่อ target branch หรือชื่อ CI/CD ไม่มีชื่อ component ที่เทียบกันได้จาก mapping ปกติ ให้เพิ่มหนึ่ง rule ต่อ branch/pipeline pattern ที่ใช้ร่วมกัน ห้ามเพิ่ม rule ตามเลข PR
 
 แก้:
 

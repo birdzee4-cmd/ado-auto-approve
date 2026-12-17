@@ -139,3 +139,4 @@ module.exports = async function (context, req) {
   }
   reply(200, { ok: true, summaryDate: date, projectCount: projects.length, sentParts, duplicateParts });
 };
+
