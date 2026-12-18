@@ -20,7 +20,12 @@ function parseTargetConfig() {
 }
 
 function normalizeCountry(value) { return String(value || '').trim().toUpperCase(); }
-function normalizeEnvironment(value) { return String(value || '').trim().toUpperCase(); }
+function normalizeEnvironment(value) {
+  const normalized = String(value || '').trim().toUpperCase();
+  if (['PRODUCTION', 'PROD'].includes(normalized)) return 'PRD';
+  if (['STAGING', 'STAGE'].includes(normalized)) return 'STG';
+  return normalized;
+}
 
 function getTarget(country, environment, subscriptionId) {
   const cfg = getConfig();
