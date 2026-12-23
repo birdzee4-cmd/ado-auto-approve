@@ -129,6 +129,26 @@ function resolveMapping(mappings, incident, supportTeam) {
   return team === 'TIER2' ? { ...mapping, assignedTeam: '' } : mapping;
 }
 
+function findIterationForDate(tree, incidentDate) {
+  const timestamp = Date.parse(incidentDate || '');
+  if (!Number.isFinite(timestamp)) return '';
+  const matches = [];
+  function visit(node, parentPath) {
+    if (!node || typeof node !== 'object') return;
+    const path = node.path || (parentPath ? `${parentPath}\\${node.name || ''}` : node.name || '');
+    const attributes = node.attributes || {};
+    const start = Date.parse(attributes.startDate || '');
+    const finish = Date.parse(attributes.finishDate || '');
+    if (path && Number.isFinite(start) && Number.isFinite(finish) && timestamp >= start && timestamp <= finish) {
+      matches.push({ path, span: finish - start });
+    }
+    for (const child of node.children || []) visit(child, path);
+  }
+  visit(tree, '');
+  matches.sort((left, right) => left.span - right.span);
+  return matches[0]?.path || '';
+}
+
 function buildCreatePatches(incident, mapping, input, primaryWorkItemId, organization, primaryWorkItem) {
   const defaultTitle = `[${incident.displayId || incident.incidentId}] ${incident.alertName || incident.service || 'Operations Hub incident'}${incident.resource ? ` | ${incident.resource}` : ''}`;
   const title = String(input.title || defaultTitle).trim().slice(0, 255);
@@ -175,7 +195,8 @@ function buildCreatePatches(incident, mapping, input, primaryWorkItemId, organiz
   } else if (mapping.assignedTeam) {
     patches.push(patch('/fields/System.AssignedTo', mapping.assignedTeam));
   }
-  if (mapping.iterationPath) patches.push(patch('/fields/System.IterationPath', mapping.iterationPath));
+  const iterationPath = mapping.iterationPathForIncident || mapping.iterationPath;
+  if (iterationPath) patches.push(patch('/fields/System.IterationPath', iterationPath));
   for (const [field, value] of Object.entries(profileFields(mapping.supportTeam, incident, primaryWorkItem))) {
     if (value != null && String(value).trim() !== '') patches.push(patch(`/fields/${field}`, value));
   }
@@ -227,7 +248,19 @@ async function createRelated(input, context, dependencies = {}) {
   if (!incident) throw operationalError(404, 'INCIDENT_NOT_FOUND', 'Incident not found');
   if (!incident.workItemId) throw operationalError(409, 'PRIMARY_REQUIRED', 'The incident does not have a primary work item');
   const mappings = await sp.listMappings();
-  const mapping = resolveMapping(mappings, incident, input.supportTeam);
+  let mapping = resolveMapping(mappings, incident, input.supportTeam);
+  if (normalizeTeam(mapping.supportTeam) === 'APP_SUPPORT' && typeof ado.listIterations === 'function') {
+    try {
+      const iterations = await ado.listIterations(mapping.adoProject, { accessToken: context.accessToken });
+      if (iterations.ok && iterations.body) {
+        const selected = findIterationForDate(iterations.body, incident.firstSeen);
+        if (selected) mapping = { ...mapping, iterationPathForIncident: selected };
+      }
+    } catch (error) {
+      // Iteration lookup is an enhancement; retain the configured mapping path
+      // if ADO cannot provide the classification tree.
+    }
+  }
   const idempotencyKey = makeIdempotencyKey(input.incidentId, mapping.supportTeam, input.idempotencyKey);
   const stored = typeof sp.listConfiguredWorkItemsForIncident === 'function'
     ? await sp.listConfiguredWorkItemsForIncident(input.incidentId, 100)
