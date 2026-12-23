@@ -484,6 +484,12 @@ async function createWorkItem(project, workItemType, patches, options) {
   });
 }
 
+async function listIterations(project, options) {
+  const { org } = getConfig();
+  const path = `/${encodeURIComponent(org)}/${encodeURIComponent(project)}/_apis/wit/classificationnodes/iterations?$depth=20&api-version=7.1`;
+  return adoRequest('GET', path, null, options);
+}
+
 async function addRelatedWorkItemLink(workItemId, relatedWorkItemId, comment, options) {
   const { org } = getConfig();
   const path = `/${encodeURIComponent(org)}/_apis/wit/workitems/${encodeURIComponent(String(workItemId))}?api-version=7.1`;
@@ -946,6 +952,7 @@ module.exports = {
   getWorkItem,
   listWorkItemComments,
   createWorkItem,
+  listIterations,
   addRelatedWorkItemLink,
   updateWorkItem,
   addWorkItemComment,

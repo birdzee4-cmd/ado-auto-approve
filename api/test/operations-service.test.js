@@ -77,6 +77,37 @@ test('mapping resolution is deterministic and mapping-only', () => {
   assert.equal(legacyMapping.assignedTeam, 'itsupportadmin@buzzebees.com');
 });
 
+test('App Support iteration follows the iteration period containing incident first seen', async () => {
+  await withFlags({ OPERATIONS_CREATE_ENABLED: 'true' }, async () => {
+    const datedIncident = { ...incident, firstSeen: '2026-12-14T03:00:00.000Z' };
+    let createdPatches;
+    const sharePoint = {
+      async getIncident() { return datedIncident; },
+      async listMappings() { return [mapping]; },
+      async listConfiguredWorkItems() { return []; },
+      async createWorkItemRecord() {},
+      async appendAudit() {}
+    };
+    const ado = {
+      getConfig() { return { org: 'Buzzebees' }; },
+      async listIterations(project) {
+        assert.equal(project, 'Buzzebees');
+        return { ok: true, body: { name: 'Buzzebees', path: '\\Buzzebees', children: [
+          { name: 'Iteration 240', path: '\\Buzzebees\\Iteration 240', attributes: { startDate: '2026-11-30T00:00:00Z', finishDate: '2026-12-11T23:59:59Z' } },
+          { name: 'Iteration 241', path: '\\Buzzebees\\Iteration 241', attributes: { startDate: '2026-12-14T00:00:00Z', finishDate: '2026-12-25T23:59:59Z' } }
+        ] } };
+      },
+      async getWorkItem() { return { ok: true, body: { id: 9101, fields: {} } }; },
+      async createWorkItem(project, type, patches) {
+        createdPatches = patches;
+        return { ok: true, body: { id: 9102, fields: { 'System.State': 'New' } } };
+      }
+    };
+    await service.createRelated({ incidentId: datedIncident.incidentId, supportTeam: 'APP_SUPPORT', idempotencyKey: 'iteration-test' }, actionContext, { sharePoint, ado });
+    assert.equal(createdPatches.find(item => item.path === '/fields/System.IterationPath').value, '\\Buzzebees\\Iteration 241');
+  });
+});
+
 test('work-item patch uses mapped fields and a Related relation', () => {
   const patches = service.buildCreatePatches(incident, mapping, { detail: '<unsafe>' }, 9101, 'Buzzebees');
   assert.equal(patches.find(item => item.path === '/fields/System.Title').value, '[INC-2026-000031] Checkout failure | prd-checkout');
