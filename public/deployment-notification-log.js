@@ -26,6 +26,14 @@ function statusLabel(value) {
   return status === 'sent' ? 'ส่งแล้ว' : status === 'failed' ? 'ส่งไม่สำเร็จ' : status === 'pending' ? 'รอดำเนินการ' : status === 'skipped' ? 'ข้ามการส่ง' : 'ยังไม่ทราบผล';
 }
 
+function deliveryStatus(value, sentAt) {
+  const rawStatus = value && typeof value === 'object' ? value.Value ?? value.value ?? '' : value;
+  const status = String(rawStatus || '').trim();
+  const lower = status.toLowerCase();
+  const isUnconfirmed = !status || lower === 'pending' || lower === 'unknown' || status === 'รอดำเนินการ' || status === 'ยังไม่ทราบผล';
+  return sentAt && isUnconfirmed ? 'Sent' : status;
+}
+
 function updateSourceStatusOptions() {
   const select = $('sourceStatusFilter');
   const selected = select.value;
@@ -41,7 +49,7 @@ function render() {
   const sourceStatus = $('sourceStatusFilter').value;
   const teams = $('teamsFilter').value;
   const line = $('lineFilter').value;
-  const rows = items.filter(item => (!project || String(item.ProjectName || item.projectName || '').toLowerCase().includes(project)) && (!id || String(item.TaskPlanningID ?? item.taskPlanningId ?? '').includes(id)) && (!sourceStatus || String(item.SourceStatus ?? item.sourceStatus ?? '').trim() === sourceStatus) && (!teams || String(item.TeamsStatus || item.teamsStatus || '') === teams) && (!line || String(item.LineStatus || item.lineStatus || '') === line));
+  const rows = items.filter(item => (!project || String(item.ProjectName || item.projectName || '').toLowerCase().includes(project)) && (!id || String(item.TaskPlanningID ?? item.taskPlanningId ?? '').includes(id)) && (!sourceStatus || String(item.SourceStatus ?? item.sourceStatus ?? '').trim() === sourceStatus) && (!teams || deliveryStatus(item.TeamsStatus ?? item.teamsStatus, item.TeamsSentAt || item.teamsSentAt) === teams) && (!line || deliveryStatus(item.LineStatus ?? item.lineStatus, item.LineSentAt || item.lineSentAt) === line));
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   currentPage = Math.min(currentPage, pageCount);
   const start = (currentPage - 1) * pageSize;
@@ -49,7 +57,7 @@ function render() {
   $('statusLine').textContent = connected
     ? `${rows.length} รายการ · แสดง ${rows.length ? start + 1 : 0}–${Math.min(start + pageSize, rows.length)} · หน้า ${currentPage}/${pageCount} · อ่านจาก Notification Log`
     : 'ยังไม่มีแหล่งข้อมูล Notification Log ที่เชื่อมต่อ';
-  $('rows').innerHTML = pageRows.length ? pageRows.map(item => `<tr><td>${date(item.Modified || item.modified || item.Created || item.created)}</td><td>${currentTargetDate()}</td><td>${esc(item.ProjectName || item.projectName)}</td><td>${esc(item.TaskPlanningID ?? item.taskPlanningId)}</td><td>${esc(item.SourceStatus ?? item.sourceStatus)}</td><td>${badge(statusLabel(item.TeamsStatus || item.teamsStatus))}</td><td>${date(item.TeamsSentAt || item.teamsSentAt)}</td><td>${badge(statusLabel(item.LineStatus || item.lineStatus))}</td><td>${date(item.LineSentAt || item.lineSentAt)}</td><td>${esc(item.ErrorMessage || item.errorMessage || '—')}</td><td>${esc(item.NotificationKey || item.notificationKey)}</td></tr>`).join('') : `<tr><td colspan="11">${connected ? 'ไม่พบรายการตามตัวกรอง' : 'รอเชื่อมต่อ SharePoint notification log'}</td></tr>`;
+  $('rows').innerHTML = pageRows.length ? pageRows.map(item => `<tr><td>${date(item.Modified || item.modified || item.Created || item.created)}</td><td>${currentTargetDate()}</td><td>${esc(item.ProjectName || item.projectName)}</td><td>${esc(item.TaskPlanningID ?? item.taskPlanningId)}</td><td>${esc(item.SourceStatus ?? item.sourceStatus)}</td><td>${badge(statusLabel(deliveryStatus(item.TeamsStatus ?? item.teamsStatus, item.TeamsSentAt || item.teamsSentAt)))}</td><td>${date(item.TeamsSentAt || item.teamsSentAt)}</td><td>${badge(statusLabel(deliveryStatus(item.LineStatus ?? item.lineStatus, item.LineSentAt || item.lineSentAt)))}</td><td>${date(item.LineSentAt || item.lineSentAt)}</td><td>${esc(item.ErrorMessage || item.errorMessage || '—')}</td><td>${esc(item.NotificationKey || item.notificationKey)}</td></tr>`).join('') : `<tr><td colspan="11">${connected ? 'ไม่พบรายการตามตัวกรอง' : 'รอเชื่อมต่อ SharePoint notification log'}</td></tr>`;
   $('pageInfo').textContent = `หน้า ${currentPage} / ${pageCount}`;
   $('previousPage').disabled = currentPage <= 1;
   $('nextPage').disabled = currentPage >= pageCount;
