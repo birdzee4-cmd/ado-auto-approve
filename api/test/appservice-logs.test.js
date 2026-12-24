@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const handlers = require('../shared/appservice-portal-handlers');
 const audit = require('../shared/appservice-audit-client');
+const operationsSharePoint = require('../shared/operations-sharepoint-client');
 
 function principal(roles) {
   return Buffer.from(JSON.stringify({ userId: 'operator', userRoles: roles })).toString('base64');
@@ -9,6 +10,8 @@ function principal(roles) {
 
 test('Portal log search scans older rows and matches Incident and Work Item IDs exactly', async () => {
   const original = audit.getRecentAuditItems;
+  const originalOperations = operationsSharePoint.listRecentAutoRestartAudit;
+  operationsSharePoint.listRecentAutoRestartAudit = async () => [];
   const calls = [];
   audit.getRecentAuditItems = async (top, scanLimit) => {
     calls.push({ top, scanLimit });
@@ -40,11 +43,14 @@ test('Portal log search scans older rows and matches Incident and Work Item IDs 
     assert.equal(body.hasMore, true);
   } finally {
     audit.getRecentAuditItems = original;
+    operationsSharePoint.listRecentAutoRestartAudit = originalOperations;
   }
 });
 
 test('Portal displays inferred PRD only when an older Hub row has no environment', async () => {
   const original = audit.getRecentAuditItems;
+  const originalOperations = operationsSharePoint.listRecentAutoRestartAudit;
+  operationsSharePoint.listRecentAutoRestartAudit = async () => [];
   audit.getRecentAuditItems = async () => ({ ok: true, body: { value: [
     { id: '1', fields: { Action: 'RestartAppService', Log_Source: 'Incident Command Center',
       App_Service_Name: 'prd-checkout', Environment: 'UNKNOWN' } },
@@ -57,15 +63,45 @@ test('Portal displays inferred PRD only when an older Hub row has no environment
       headers: { 'x-ms-client-principal': principal(['tester_appservice_manager']) }, query: {}
     });
     const items = JSON.parse(context.res.body).items;
-    assert.equal(items[0].environment, 'STG');
+    assert.equal(items[0].environment, 'stg');
     assert.equal(items[0].environmentInferred, false);
-    assert.equal(items[1].environment, 'PRD');
+    assert.equal(items[1].environment, 'prd');
     assert.equal(items[1].environmentInferred, true);
   } finally {
     audit.getRecentAuditItems = original;
+    operationsSharePoint.listRecentAutoRestartAudit = originalOperations;
   }
 });
 
+test('Portal Logs includes final Operations Hub auto-restart audit records', async () => {
+  const originalPortal = audit.getRecentAuditItems;
+  const originalOperations = operationsSharePoint.listRecentAutoRestartAudit;
+  audit.getRecentAuditItems = async () => ({ ok: true, body: { value: [] } });
+  operationsSharePoint.listRecentAutoRestartAudit = async limit => {
+    assert.equal(limit, 101);
+    return [
+      { eventId: 'start', eventType: 'TIER1_AUTO_RESTART_APP_SERVICE', result: 'STARTED', detail: 'resource prd-ignored', timestamp: '2026-12-24T13:15:06Z' },
+      { eventId: 'done', eventKey: 'operations-auto-restart:INC-1:completed', eventType: 'TIER1_AUTO_RESTART_APP_SERVICE', result: 'SUCCEEDED', detail: 'Automatic Restart App Service completed for prd-web-singha-docker; VSTS Discussion added.', timestamp: '2026-12-24T13:15:08Z', incidentId: 'INC-1', workItemId: 928707 }
+    ];
+  };
+  try {
+    const context = { log: { error() {}, warn() {} } };
+    await handlers.handleLogs(context, {
+      headers: { 'x-ms-client-principal': principal(['tester_appservice_manager']) }, query: {}
+    });
+    const body = JSON.parse(context.res.body);
+    assert.equal(context.res.status, 200);
+    assert.equal(body.count, 1);
+    assert.equal(body.items[0].source, 'Operations Hub');
+    assert.equal(body.items[0].appServiceName, 'prd-web-singha-docker');
+    assert.equal(body.items[0].result, 'Success');
+    assert.equal(body.items[0].incidentId, 'INC-1');
+    assert.equal(body.items[0].workItemId, '928707');
+  } finally {
+    audit.getRecentAuditItems = originalPortal;
+    operationsSharePoint.listRecentAutoRestartAudit = originalOperations;
+  }
+});
 test('Operations Hub automation is accepted only with the proxy secret', () => {
   const previous = process.env.APP_SERVICE_PROXY_SECRET;
   process.env.APP_SERVICE_PROXY_SECRET = 'proxy-secret';

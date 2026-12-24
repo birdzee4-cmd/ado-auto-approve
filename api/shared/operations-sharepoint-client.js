@@ -180,7 +180,7 @@ async function getListId(listName) {
   return list.id;
 }
 
-async function listItems(maxItems, listName, filter) {
+async function listItems(maxItems, listName, filter, orderBy = 'lastModifiedDateTime desc') {
   const maximum = maxItems === Infinity ? Infinity : Math.max(1, Math.min(Number(maxItems) || 500, 10000));
   const siteId = await getSiteId();
   const listId = await getListId(listName);
@@ -195,7 +195,7 @@ async function listItems(maxItems, listName, filter) {
     // Keep large history reads to a small number of Graph pages. The old
     // 200-row page size required six or more sequential requests once the
     // list passed 1,000 rows and intermittently hit SharePoint throttling.
-    `?$expand=fields${filterQuery}&$orderby=lastModifiedDateTime desc&$top=${pageSize}`;
+    `?$expand=fields${filterQuery}&$orderby=${encodeURIComponent(orderBy)}&$top=${pageSize}`;
   const items = [];
 
   while (url && items.length < maximum) {
@@ -586,6 +586,16 @@ async function listAllAudit(maxItems = 5000) {
   return (await listItems(maxItems, config.auditListName)).map(mapAuditEvent);
 }
 
+async function listRecentAutoRestartAudit(maxItems = 200) {
+  const config = getConfig();
+  if (!config.auditListName) return [];
+  const filter = "fields/field_6 eq 'TIER1_AUTO_RESTART_APP_SERVICE'";
+  return (await listItems(maxItems, config.auditListName, filter, 'createdDateTime desc'))
+    .map(mapAuditEvent)
+    .filter(item => item.eventType === 'TIER1_AUTO_RESTART_APP_SERVICE')
+    .sort((left, right) => Date.parse(right.timestamp || '') - Date.parse(left.timestamp || ''));
+}
+
 function mapAuditEvent(item) {
   const fields = item && item.fields || {};
   return {
@@ -906,6 +916,7 @@ module.exports = {
   appendAudit,
   listAudit,
   listAllAudit,
+  listRecentAutoRestartAudit,
   mapAuditEvent,
   mapSharePointIncident,
   trackingStatus,

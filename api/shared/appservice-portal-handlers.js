@@ -236,9 +236,32 @@ async function handleLogs(context, req) {
       return;
     }
 
-    const allItems = (response.body.value || [])
+    const portalItems = (response.body.value || [])
       .map(normalizeAppServiceLogItem)
       .filter(item => String(item.action || '').toLowerCase().includes('restart'));
+    // Operations Hub stores auto-restart lifecycle events in its own audit
+    // list. Read final events there so the portal log reflects the same source
+    // of truth as the incident timeline, without showing the STARTED marker.
+    let operationsItems = [];
+    let operationsHasMore = false;
+    try {
+      const operationsSharePoint = require('./operations-sharepoint-client');
+      const requestedScan = filtered ? 1000 : top;
+      const audits = await operationsSharePoint.listRecentAutoRestartAudit(requestedScan + 1);
+      operationsHasMore = audits.length > requestedScan;
+      operationsItems = audits
+        .filter(event => String(event.eventType || '').toUpperCase() === 'TIER1_AUTO_RESTART_APP_SERVICE')
+        .filter(event => ['SUCCEEDED', 'FAILED'].includes(String(event.result || '').toUpperCase()))
+        .map(normalizeOperationsAutoRestartItem);
+    } catch (error) {
+      context.log.warn('Operations Hub auto-restart audit unavailable:', getSafeDiagnostics(error));
+    }
+    const deduped = new Map();
+    for (const item of [...portalItems, ...operationsItems]) {
+      const key = item.eventKey || `${item.source}|${item.incidentId}|${item.workItemId}|${item.appServiceName}|${item.action}|${item.result}|${item.createdAt}`;
+      if (!deduped.has(key)) deduped.set(key, item);
+    }
+    const allItems = [...deduped.values()];
     const items = allItems
       .filter(item => {
         if (action && !String(item.action || '').toLowerCase().includes(action)) return false;
@@ -259,7 +282,7 @@ async function handleLogs(context, req) {
       ok: true,
       count: items.length,
       totalFetched: allItems.length,
-      hasMore: !!response.body.hasMore,
+      hasMore: !!response.body.hasMore || operationsHasMore || items.length < allItems.length,
       top,
       fetchedAt: new Date().toISOString(),
       stats: buildAppServiceLogStats(items),
@@ -274,6 +297,38 @@ async function handleLogs(context, req) {
       diagnostics: getSafeDiagnostics(err)
     });
   }
+}
+
+function normalizeOperationsAutoRestartItem(event) {
+  const result = String(event.result || '').toUpperCase();
+  const detail = String(event.detail || '');
+  const resourceMatch = detail.match(/(?:completed for|failed for|resource)\s+([^;:]+)/i);
+  const appServiceName = (resourceMatch && resourceMatch[1] || '').trim();
+  const user = String(event.operationsUserEmail || '').trim() || 'Operations Hub Automation';
+  const createdAt = event.timestamp || '';
+  const environment = /^prd-/i.test(appServiceName) ? 'prd' : /^stg-/i.test(appServiceName) ? 'stg' : 'unknown';
+  return {
+    id: `operations-hub-${event.eventId || event.eventKey || createdAt}`,
+    createdAt,
+    lastModifiedAt: createdAt,
+    title: `Tier1 auto restart app service - ${appServiceName || event.incidentId || 'unknown resource'}`,
+    action: 'RestartAppService',
+    user,
+    userRoles: 'Operations Hub Automation',
+    appServiceName,
+    resourceGroup: '',
+    result: result === 'SUCCEEDED' ? 'Success' : 'Failed',
+    reason: detail,
+    source: 'Operations Hub',
+    environment,
+    environmentInferred: environment !== 'unknown',
+    subscriptionId: '',
+    sourcePage: 'Incident Command Center',
+    incidentId: event.incidentId || '',
+    workItemId: event.workItemId == null ? '' : String(event.workItemId),
+    eventKey: event.eventKey || event.eventId || '',
+    viewedSettingKeys: ''
+  };
 }
 
 function getPublicErrorDetail(err) {
