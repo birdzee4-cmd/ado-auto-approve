@@ -5,6 +5,14 @@ const esc = value => escapeHtml(String(value ?? '-'));
 const date = value => value ? new Date(value).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }) : '—';
 let items = [];
 let connected = false;
+let currentPage = 1;
+const pageSize = 20;
+
+function currentTargetDate() {
+  return new Intl.DateTimeFormat('th-TH', {
+    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+}
 
 function badge(value) {
   const status = String(value || 'Unknown');
@@ -34,8 +42,17 @@ function render() {
   const teams = $('teamsFilter').value;
   const line = $('lineFilter').value;
   const rows = items.filter(item => (!project || String(item.ProjectName || item.projectName || '').toLowerCase().includes(project)) && (!id || String(item.TaskPlanningID ?? item.taskPlanningId ?? '').includes(id)) && (!sourceStatus || String(item.SourceStatus ?? item.sourceStatus ?? '').trim() === sourceStatus) && (!teams || String(item.TeamsStatus || item.teamsStatus || '') === teams) && (!line || String(item.LineStatus || item.lineStatus || '') === line));
-  $('statusLine').textContent = connected ? `${rows.length} รายการ · อ่านจาก Notification Log` : 'ยังไม่มีแหล่งข้อมูล Notification Log ที่เชื่อมต่อ';
-  $('rows').innerHTML = rows.length ? rows.map(item => `<tr><td>${date(item.Modified || item.modified || item.Created || item.created)}</td><td>${esc(item.ProjectName || item.projectName)}</td><td>${esc(item.TaskPlanningID ?? item.taskPlanningId)}</td><td>${esc(item.SourceStatus ?? item.sourceStatus)}</td><td>${badge(statusLabel(item.TeamsStatus || item.teamsStatus))}</td><td>${date(item.TeamsSentAt || item.teamsSentAt)}</td><td>${badge(statusLabel(item.LineStatus || item.lineStatus))}</td><td>${date(item.LineSentAt || item.lineSentAt)}</td><td>${esc(item.ErrorMessage || item.errorMessage || '—')}</td><td>${esc(item.NotificationKey || item.notificationKey)}</td></tr>`).join('') : `<tr><td colspan="10">${connected ? 'ไม่พบรายการตามตัวกรอง' : 'รอเชื่อมต่อ SharePoint notification log'}</td></tr>`;
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  currentPage = Math.min(currentPage, pageCount);
+  const start = (currentPage - 1) * pageSize;
+  const pageRows = rows.slice(start, start + pageSize);
+  $('statusLine').textContent = connected
+    ? `${rows.length} รายการ · แสดง ${rows.length ? start + 1 : 0}–${Math.min(start + pageSize, rows.length)} · หน้า ${currentPage}/${pageCount} · อ่านจาก Notification Log`
+    : 'ยังไม่มีแหล่งข้อมูล Notification Log ที่เชื่อมต่อ';
+  $('rows').innerHTML = pageRows.length ? pageRows.map(item => `<tr><td>${date(item.Modified || item.modified || item.Created || item.created)}</td><td>${currentTargetDate()}</td><td>${esc(item.ProjectName || item.projectName)}</td><td>${esc(item.TaskPlanningID ?? item.taskPlanningId)}</td><td>${esc(item.SourceStatus ?? item.sourceStatus)}</td><td>${badge(statusLabel(item.TeamsStatus || item.teamsStatus))}</td><td>${date(item.TeamsSentAt || item.teamsSentAt)}</td><td>${badge(statusLabel(item.LineStatus || item.lineStatus))}</td><td>${date(item.LineSentAt || item.lineSentAt)}</td><td>${esc(item.ErrorMessage || item.errorMessage || '—')}</td><td>${esc(item.NotificationKey || item.notificationKey)}</td></tr>`).join('') : `<tr><td colspan="11">${connected ? 'ไม่พบรายการตามตัวกรอง' : 'รอเชื่อมต่อ SharePoint notification log'}</td></tr>`;
+  $('pageInfo').textContent = `หน้า ${currentPage} / ${pageCount}`;
+  $('previousPage').disabled = currentPage <= 1;
+  $('nextPage').disabled = currentPage >= pageCount;
 }
 
 async function loadUser() {
@@ -52,6 +69,7 @@ async function load() {
     if (response.status === 404 || response.status === 501 || payload?.code === 'NOT_CONFIGURED') throw new Error('ยังไม่ได้ตั้งค่า API หรือ SharePoint List สำหรับ Notification Log');
     if (!response.ok) throw new Error(payload?.error || `อ่าน Notification Log ไม่สำเร็จ (HTTP ${response.status})`);
     items = Array.isArray(payload.items) ? payload.items : [];
+    currentPage = 1;
     updateSourceStatusOptions();
     connected = true;
     $('connectionState').textContent = 'เชื่อมต่อกับ Notification Log แล้ว · แสดงข้อมูลตามสิทธิ์ที่ได้รับ';
@@ -65,7 +83,9 @@ async function load() {
   }
 }
 
-['projectFilter', 'idFilter', 'sourceStatusFilter', 'teamsFilter', 'lineFilter'].forEach(id => $(id).addEventListener(id === 'projectFilter' || id === 'idFilter' ? 'input' : 'change', render));
+['projectFilter', 'idFilter', 'sourceStatusFilter', 'teamsFilter', 'lineFilter'].forEach(id => $(id).addEventListener(id === 'projectFilter' || id === 'idFilter' ? 'input' : 'change', () => { currentPage = 1; render(); }));
+$('previousPage').addEventListener('click', () => { currentPage -= 1; render(); });
+$('nextPage').addEventListener('click', () => { currentPage += 1; render(); });
 $('refresh').addEventListener('click', load);
 loadUser();
 load();
