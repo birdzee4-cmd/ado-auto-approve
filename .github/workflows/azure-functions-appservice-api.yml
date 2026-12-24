@@ -11,6 +11,8 @@ on:
       - "api/shared/appservice-client.js"
       - "api/shared/appservice-audit-client.js"
       - "api/shared/appservice-portal-handlers.js"
+      - "api/shared/operations-sharepoint-client.js"
+      - "api/shared/operations-work-items.js"
       - "config/**"
       - ".github/workflows/azure-functions-appservice-api.yml"
   workflow_dispatch:
@@ -38,6 +40,8 @@ jobs:
           cp api/shared/appservice-client.js .function-package/shared/appservice-client.js
           cp api/shared/appservice-audit-client.js .function-package/shared/appservice-audit-client.js
           cp api/shared/appservice-portal-handlers.js .function-package/shared/appservice-portal-handlers.js
+          cp api/shared/operations-sharepoint-client.js .function-package/shared/operations-sharepoint-client.js
+          cp api/shared/operations-work-items.js .function-package/shared/operations-work-items.js
 
       - name: Install dependencies
         working-directory: .function-package
