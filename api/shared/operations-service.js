@@ -30,6 +30,7 @@ async function restartAppService(input, context, dependencies = {}) {
   const resource = String(input.resource || incident.resource || '').trim();
   if (!resource) throw operationalError(422, 'RESOURCE_REQUIRED', 'Incident resource is required');
   const actor = context.operationsIdentity?.email || context.operationsIdentity?.name || 'Operations Hub';
+  const automaticRestart = context.operationsIdentity?.id === 'operations-auto-restart';
   let result;
   try {
     let subscriptionId = String(incident.environment || '').toLowerCase().includes('prod')
@@ -49,7 +50,10 @@ async function restartAppService(input, context, dependencies = {}) {
       incidentId: incident.incidentId,
       workItemId: primary.workItemId,
       country,
-      environment
+      environment,
+      source: automaticRestart ? 'Operations Hub Auto-Restart' : 'Operations Hub',
+      sourcePage: automaticRestart ? '/operations-auto-restart' : '/operations.html#/incidents',
+      reason: automaticRestart ? 'Automatic P1 App Service restart request submitted' : 'Restart request submitted'
     });
     if (!result || result.auditLogged !== true) {
       const fallback = await auditLog.safeAudit(context, {
@@ -59,9 +63,9 @@ async function restartAppService(input, context, dependencies = {}) {
         appServiceName: resource,
         resourceGroup: incident.resourceGroup,
         result: 'Success',
-        reason: 'Restart request submitted',
-        logSource: 'Operations Hub',
-        sourcePage: '/operations.html#/incidents',
+        reason: automaticRestart ? 'Automatic P1 App Service restart request submitted' : 'Restart request submitted',
+        logSource: automaticRestart ? 'Operations Hub Auto-Restart' : 'Operations Hub',
+        sourcePage: automaticRestart ? '/operations-auto-restart' : '/operations.html#/incidents',
         environment: incident.environment || 'PRD',
         subscriptionId,
         country,

@@ -33,7 +33,7 @@ function trustedOperationsAutomation(req) {
   const source = String(headers['x-appservice-source'] || '').trim();
   const supplied = String(headers['x-appservice-portal-proxy-secret'] || '');
   const expected = String(process.env.APP_SERVICE_PROXY_SECRET || '');
-  if (source !== 'Operations Hub' || !supplied || !expected || supplied.length !== expected.length) return null;
+  if (!['Operations Hub', 'Operations Hub Auto-Restart'].includes(source) || !supplied || !expected || supplied.length !== expected.length) return null;
   if (!crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return null;
   const email = String(process.env.OPERATIONS_AUTO_RESTART_ACTOR_EMAIL || '').trim();
   return {
@@ -152,7 +152,7 @@ async function handleRestart(context, req) {
       appServiceName: result.app.name,
       resourceGroup: result.app.resourceGroup,
       result: 'Success',
-      reason: 'Restart request submitted',
+      reason: body && body.reason || (source === 'Operations Hub Auto-Restart' ? 'Automatic P1 App Service restart request submitted' : 'Restart request submitted'),
       logSource: source,
       sourcePage,
       environment: result.environment,

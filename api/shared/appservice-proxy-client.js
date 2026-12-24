@@ -61,7 +61,7 @@ async function restartAppService(name, resourceGroup, subscriptionId, principalH
   const secret = process.env.APP_SERVICE_PROXY_SECRET;
   if (!baseUrl || !secret) throw Object.assign(new Error('App Service backend proxy is not configured'), { status: 503 });
   const body = JSON.stringify({ name, resourceGroup, subscriptionId, country: auditContext.country || '', environment: auditContext.environment || '',
-    incidentId: auditContext.incidentId || '', workItemId: auditContext.workItemId || '' });
+    incidentId: auditContext.incidentId || '', workItemId: auditContext.workItemId || '', reason: auditContext.reason || '' });
   const headers = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
@@ -69,8 +69,8 @@ async function restartAppService(name, resourceGroup, subscriptionId, principalH
     'x-appservice-portal-proxy-secret': secret
   };
   if (principalHeader) headers['x-ms-client-principal'] = principalHeader;
-  headers['x-appservice-source'] = 'Operations Hub';
-  headers['x-appservice-source-page'] = '/operations.html#/incidents';
+  headers['x-appservice-source'] = auditContext.source || 'Operations Hub';
+  headers['x-appservice-source-page'] = auditContext.sourcePage || '/operations.html#/incidents';
   const result = await request('POST', new URL(baseUrl + '/api/restart-appservice'), headers, body);
   let payload;
   try { payload = JSON.parse(result.body || '{}'); } catch (err) { payload = {}; }
