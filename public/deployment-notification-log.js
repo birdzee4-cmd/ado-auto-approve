@@ -17,16 +17,21 @@ function currentTargetDate() {
 function badge(value) {
   const status = String(value || 'Unknown');
   const lower = status.toLowerCase();
-  const kind = lower === 'sent' || status === 'ส่งแล้ว' ? 'sent' : lower === 'failed' || status === 'ส่งไม่สำเร็จ' ? 'failed' : lower === 'pending' || status === 'รอดำเนินการ' ? 'pending' : '';
+  const kind = lower === 'sent' || status === 'ส่งแล้ว' ? 'sent' : lower === 'notrequired' || status === 'ไม่ต้องส่ง' ? 'not-required' : lower === 'failed' || status === 'ส่งไม่สำเร็จ' ? 'failed' : lower === 'pending' || status === 'รอดำเนินการ' ? 'pending' : '';
   return `<span class="badge ${kind}">${esc(status)}</span>`;
 }
 
 function statusLabel(value) {
   const status = String(value || '').trim().toLowerCase();
-  return status === 'sent' ? 'ส่งแล้ว' : status === 'failed' ? 'ส่งไม่สำเร็จ' : status === 'pending' ? 'รอดำเนินการ' : status === 'skipped' ? 'ข้ามการส่ง' : 'ยังไม่ทราบผล';
+  return status === 'sent' ? 'ส่งแล้ว' : status === 'failed' ? 'ส่งไม่สำเร็จ' : status === 'pending' ? 'รอดำเนินการ' : status === 'notrequired' ? 'ไม่ต้องส่ง' : status === 'skipped' ? 'ข้ามการส่ง' : 'ยังไม่ทราบผล';
 }
 
-function deliveryStatus(value, sentAt) {
+function isNotRequiredProject(value) {
+  return /\b(?:UAT|SIT)\b|\bGo\s+Live\b/i.test(String(value || ''));
+}
+
+function deliveryStatus(value, sentAt, projectName) {
+  if (isNotRequiredProject(projectName)) return 'NotRequired';
   const rawStatus = value && typeof value === 'object' ? value.Value ?? value.value ?? '' : value;
   const status = String(rawStatus || '').trim();
   const lower = status.toLowerCase();
@@ -49,7 +54,7 @@ function render() {
   const sourceStatus = $('sourceStatusFilter').value;
   const teams = $('teamsFilter').value;
   const line = $('lineFilter').value;
-  const rows = items.filter(item => (!project || String(item.ProjectName || item.projectName || '').toLowerCase().includes(project)) && (!id || String(item.TaskPlanningID ?? item.taskPlanningId ?? '').includes(id)) && (!sourceStatus || String(item.SourceStatus ?? item.sourceStatus ?? '').trim() === sourceStatus) && (!teams || deliveryStatus(item.TeamsStatus ?? item.teamsStatus, item.TeamsSentAt || item.teamsSentAt) === teams) && (!line || deliveryStatus(item.LineStatus ?? item.lineStatus, item.LineSentAt || item.lineSentAt) === line));
+  const rows = items.filter(item => (!project || String(item.ProjectName || item.projectName || '').toLowerCase().includes(project)) && (!id || String(item.TaskPlanningID ?? item.taskPlanningId ?? '').includes(id)) && (!sourceStatus || String(item.SourceStatus ?? item.sourceStatus ?? '').trim() === sourceStatus) && (!teams || deliveryStatus(item.TeamsStatus ?? item.teamsStatus, item.TeamsSentAt || item.teamsSentAt, item.ProjectName || item.projectName) === teams) && (!line || deliveryStatus(item.LineStatus ?? item.lineStatus, item.LineSentAt || item.lineSentAt, item.ProjectName || item.projectName) === line));
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   currentPage = Math.min(currentPage, pageCount);
   const start = (currentPage - 1) * pageSize;
@@ -57,7 +62,11 @@ function render() {
   $('statusLine').textContent = connected
     ? `${rows.length} รายการ · แสดง ${rows.length ? start + 1 : 0}–${Math.min(start + pageSize, rows.length)} · หน้า ${currentPage}/${pageCount} · อ่านจาก Notification Log`
     : 'ยังไม่มีแหล่งข้อมูล Notification Log ที่เชื่อมต่อ';
-  $('rows').innerHTML = pageRows.length ? pageRows.map(item => `<tr><td>${date(item.Modified || item.modified || item.Created || item.created)}</td><td>${currentTargetDate()}</td><td>${esc(item.ProjectName || item.projectName)}</td><td>${esc(item.TaskPlanningID ?? item.taskPlanningId)}</td><td>${esc(item.SourceStatus ?? item.sourceStatus)}</td><td>${badge(statusLabel(deliveryStatus(item.TeamsStatus ?? item.teamsStatus, item.TeamsSentAt || item.teamsSentAt)))}</td><td>${date(item.TeamsSentAt || item.teamsSentAt)}</td><td>${badge(statusLabel(deliveryStatus(item.LineStatus ?? item.lineStatus, item.LineSentAt || item.lineSentAt)))}</td><td>${date(item.LineSentAt || item.lineSentAt)}</td><td>${esc(item.ErrorMessage || item.errorMessage || '—')}</td><td>${esc(item.NotificationKey || item.notificationKey)}</td></tr>`).join('') : `<tr><td colspan="11">${connected ? 'ไม่พบรายการตามตัวกรอง' : 'รอเชื่อมต่อ SharePoint notification log'}</td></tr>`;
+  $('rows').innerHTML = pageRows.length ? pageRows.map(item => {
+    const projectName = item.ProjectName || item.projectName || '';
+    const notRequired = isNotRequiredProject(projectName);
+    return `<tr><td>${date(item.Modified || item.modified || item.Created || item.created)}</td><td>${currentTargetDate()}</td><td class="${notRequired ? 'project-not-required' : ''}">${esc(projectName)}</td><td>${esc(item.TaskPlanningID ?? item.taskPlanningId)}</td><td>${esc(item.SourceStatus ?? item.sourceStatus)}</td><td>${badge(statusLabel(deliveryStatus(item.TeamsStatus ?? item.teamsStatus, item.TeamsSentAt || item.teamsSentAt, projectName)))}</td><td>${date(item.TeamsSentAt || item.teamsSentAt)}</td><td>${badge(statusLabel(deliveryStatus(item.LineStatus ?? item.lineStatus, item.LineSentAt || item.lineSentAt, projectName)))}</td><td>${date(item.LineSentAt || item.lineSentAt)}</td><td>${esc(item.ErrorMessage || item.errorMessage || '—')}</td><td>${esc(item.NotificationKey || item.notificationKey)}</td></tr>`;
+  }).join('') : `<tr><td colspan="11">${connected ? 'ไม่พบรายการตามตัวกรอง' : 'รอเชื่อมต่อ SharePoint notification log'}</td></tr>`;
   $('pageInfo').textContent = `หน้า ${currentPage} / ${pageCount}`;
   $('previousPage').disabled = currentPage <= 1;
   $('nextPage').disabled = currentPage >= pageCount;
